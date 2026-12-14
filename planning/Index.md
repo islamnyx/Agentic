@@ -1,6 +1,13 @@
-# Eclipse Agent OS — Company & Product Strategy
+# Agentic — Company & Product Strategy
 
-Eclipse Agent OS is the independent Agent Control Plane: one place to govern AI agents across every provider and framework. You don't need to replace Claude, Gemini, n8n, or your existing AI agents. Eclipse gives you one place to control what they can access, what they can do, and which actions require approval.
+Agentic is a unified platform that helps businesses integrate, organize, and manage AI agents across their different departments and business operations — the independent Agent Control Plane: one place to govern AI agents across every provider and framework. You don't need to replace OpenAI, Claude, Gemini, n8n, MCP-based, or custom-built agents. Agentic gives you one place to control what they can access, what they can do, and which actions require approval, connect them to existing business systems (CRM, ERP, databases, email, internal APIs), and monitor their activities and performance.
+
+## Problem Statement & Proposed Solution
+
+- [[Problem]] — Q1–Q2: the problem (disconnected AI platforms make it hard to deploy, organize, connect, and manage agents organization-wide) and who is affected (medium-sized businesses in Algeria and their owners, executives, department managers, CTOs, IT directors, and operations/digital-transformation employees)
+- [[company/vision]] — Q3: the proposed solution (a centralized environment to connect multi-provider agents, organize them by department, integrate them with business systems, and monitor them, under company-wide access management, security policies, and human approval)
+- [[architecture/control-plane]] — Q4: how it works in broad terms (register → organize into departments → integrate with business systems → Control Center monitoring → security/governance layer)
+- [[product/capabilities]] — Q5 expected outcome and Q6 what sets Agentic apart (seven differentiators)
 
 ## Contents
 
@@ -14,7 +21,7 @@ Eclipse Agent OS is the independent Agent Control Plane: one place to govern AI 
 - [[go-to-market/phases]] — Business phases and timeline
 - [[go-to-market/risks]] — Key risks (Google is the serious competitor)
 - [[product/mvp]] — Revised MVP: Independent Control Plane (Registry, Identity, Gateway, Audit, SDK)
-- [[product/capabilities]] — Five differentiators + supporting capabilities
+- [[product/capabilities]] — Seven differentiators (Q6) + expected outcome (Q5) + supporting capabilities
 - [[product/agent-os-experiences]] — Control Center primary; Studio deferred
 - [[architecture/control-plane]] — Independent control plane design
 - [[architecture/execution-layer]] — Secure Execution Gateway design
@@ -24,7 +31,7 @@ Eclipse Agent OS is the independent Agent Control Plane: one place to govern AI 
 - [[architecture/modules/integration-hub]] — Integration Hub / Secure Execution Gateway
 - [[architecture/modules/security-engine]] — Security Engine (core differentiator)
 - [[architecture/modules/knowledge-base]] — Company Brain (deprioritized)
-- [[architecture/modules/departments]] — Departments & Teams with Eclipse Security Layer
+- [[architecture/modules/departments]] — Departments & Teams with Agentic Security Layer
 - [[architecture/modules/approvals]] — Reusable human-in-the-loop approval platform
 - [[architecture/modules/dashboards]] — Business outcome dashboards
 - [[architecture/modules/observability]] — Unified cross-provider observability

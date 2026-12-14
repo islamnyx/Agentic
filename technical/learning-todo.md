@@ -1,4 +1,4 @@
-# Learning Checklist — Concepts to Master for Agent OS
+# Learning Checklist — Concepts to Master for Agentic
 
 As second-year college students, check off each item as you understand it AND use it in code. Learn just-in-time for each phase — don't learn everything before coding.
 

@@ -6,7 +6,7 @@
 | Agent Identity & Access | Scoped identity, credentials, short-lived tokens; agents never receive real secrets |
 | Secure Execution Gateway | Intercept tool calls; allow / deny / require_approval; enforce before business systems |
 | Unified Audit & Monitoring | Hash-chained tamper-evident audit trail; signed roots; verify CLI; business metrics |
-| Integration SDK | SDK + APIs to connect existing agents to Eclipse |
+| Integration SDK | SDK + APIs to connect existing agents to Agentic |
 | Security Engine | Identity, permissions, OPA policies, approvals, secrets (envelope encryption), audit |
 | Integration Hub | Reusable connectors (HTTP, PostgreSQL, SMTP, MCP) routed through the Secure Execution Gateway |
 | Company Brain | Shared knowledge base with per-item access permissions (deprioritized vs. governance) |
@@ -21,7 +21,7 @@ CRM · ERP · Databases · Email · WhatsApp Business · Internal APIs · Docume
 
 ## Design principle
 
-Eclipse is the enforcement point. Protected actions pass through the Secure Execution Gateway; agents cannot bypass it with direct credentials.
+Agentic is the enforcement point. Protected actions pass through the Secure Execution Gateway; agents cannot bypass it with direct credentials.
 
 ## Links
 

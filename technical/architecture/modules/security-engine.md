@@ -1,6 +1,6 @@
 # Architecture — Security Engine
 
-Core differentiator. Security enforced outside the language model.
+Core differentiator. Security enforced outside the language model. Applies centralized identities, permissions, execution policies, and human approvals across different agent frameworks (independent security and governance, Q6) — company-wide access management that evaluates sensitive actions and enforces organizational policies before they reach business systems.
 
 ## Components
 
@@ -16,7 +16,7 @@ Core differentiator. Security enforced outside the language model.
 
 ## Design principle
 
-Never rely on an agent's prompt to enforce access control. Default deny, fail closed. Eclipse is the enforcement point — protected actions pass through the Secure Execution Gateway and cannot be bypassed with direct credentials.
+Never rely on an agent's prompt to enforce access control. Default deny, fail closed. Agentic is the enforcement point — protected actions pass through the Secure Execution Gateway and cannot be bypassed with direct credentials.
 
 ## Links
 

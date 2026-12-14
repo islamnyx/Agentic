@@ -1,4 +1,4 @@
-# Open Source Foundations — Agent OS
+# Open Source Foundations — Agentic
 
 Projects to build on instead of starting from zero. Grouped by component, with GitHub URL, license, and the phase where each is first needed.
 
@@ -7,7 +7,7 @@ Projects to build on instead of starting from zero. Grouped by component, with G
 | Project | URL | License | Phase | Role |
 |---------|-----|---------|-------|------|
 | Open Policy Agent (OPA) | https://github.com/open-policy-agent/opa | Apache-2.0 | Phase 2 | Rego policy engine sidecar; allow/deny/require_approval decisions |
-| Microsoft Agent Governance Toolkit | https://github.com/microsoft/agent-governance-toolkit | (see repo) | Phase 2+ | Agent OS policy engine (sub-ms latency), YAML/Rego/Cedar, identity mesh, SRE hooks |
+| Microsoft Agent Governance Toolkit | https://github.com/microsoft/agent-governance-toolkit | (see repo) | Phase 2+ | Agentic policy engine (sub-ms latency), YAML/Rego/Cedar, identity mesh, SRE hooks |
 
 ## MCP Gateway / Proxy (Integration Hub + Security Engine)
 

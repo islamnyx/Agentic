@@ -1,6 +1,6 @@
 # Security Engine
 
-Core differentiator of Agent OS. Cybersecurity expertise influences the entire platform architecture.
+Core differentiator of Agentic. Cybersecurity expertise influences the entire platform architecture. This is the independent security and governance layer (Q6): company-wide access management, security policies, and human approval mechanisms applied centrally across agents from every provider/framework, so agents operate within the organization's requirements regardless of where they were built.
 
 ## Threats
 

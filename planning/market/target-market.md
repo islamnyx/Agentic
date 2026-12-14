@@ -6,11 +6,15 @@ Medium-sized businesses in Algeria, particularly organizations with repetitive o
 
 ## Early industries
 
-- Distribution and wholesale: sales, orders, inventory and customer support
-- Manufacturing: operations, maintenance and internal reporting
-- Financial and accounting services: document processing and internal workflows
-- Customer service businesses: support agents and CRM automation
-- Technology companies: internal developer and operational agents
+- Distribution and wholesale: sales, order processing, inventory, and customer support
+- Manufacturing: operational processes, maintenance, and internal reporting
+- Financial and accounting services: document processing and administrative workflows
+- Customer service: customer communication and CRM operations
+- Technology companies: internal development and operational tasks
+
+## Stakeholders (Q2)
+
+Business owners, executives, department managers, Chief Technology Officers (CTOs), IT directors, and employees responsible for managing business operations and digital transformation.
 
 ## Focus principle
 
@@ -19,5 +23,6 @@ Do not target every industry at once. Find one segment with a costly, repetitive
 ## Links
 
 - Parent: [[Index]]
+- Problem: [[../Problem]]
 - Algeria: [[algeria]]
 - Industries: [[industries]]

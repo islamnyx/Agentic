@@ -11,7 +11,7 @@ The enforcement layer: runs the Secure Execution Gateway that intercepts tool ca
 
 ## Design principle
 
-Security is enforced outside the language model. The LLM only proposes actions; the Eclipse gateway decides whether to allow them. Agents hold only short-lived tokens; real secrets are brokered by the gateway. Agents cannot bypass enforcement with direct credentials or alternative integrations.
+Security is enforced outside the language model. The LLM only proposes actions; the Agentic gateway decides whether to allow them. Agents hold only short-lived tokens; real secrets are brokered by the gateway. Agents cannot bypass enforcement with direct credentials or alternative integrations.
 
 ## Links
 

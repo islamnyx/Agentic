@@ -2,7 +2,7 @@
 
 ## Agent Role
 
-Finance/ops agent with four capabilities:
+A Finance/Operations department agent in Agentic (see [[Problem]] Q2: financial and accounting services), with four capabilities:
 
 | Tool | Description | Risk |
 |------|-------------|------|

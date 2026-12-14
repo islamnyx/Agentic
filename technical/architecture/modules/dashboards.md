@@ -1,6 +1,6 @@
 # Architecture — Business Outcome Dashboards
 
-Dashboards show business owners business results, not just technical logs.
+Dashboards show business owners, executives, and department managers business results, not just technical logs — the visibility half of the expected outcome (Q5): less repetitive manual work, coordination across AI-powered workflows, and control/security/accountability made measurable. Managers and administrators track completed tasks, review pending approvals, and manage permissions from these views.
 
 ## Metrics
 
@@ -16,7 +16,7 @@ Dashboards show business owners business results, not just technical logs.
 - **dashboard_metrics** — aggregated business metrics per organization/department
 - **security_incidents** — recorded security events feed the Control Center
 - **agent_costs** — per-agent and per-department cost tracking
-- **Control Center pages** — approvals, monitoring, costs, security view for IT/security teams
+- **Control Center pages** — approvals, monitoring, costs, security view for owners, executives, department managers, and IT/security teams
 
 ## Design principle
 

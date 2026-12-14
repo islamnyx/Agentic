@@ -1,6 +1,6 @@
-# MVP Todo List — Eclipse Agent OS (Independent Control Plane)
+# MVP Todo List — Agentic (Independent Control Plane)
 
-Eclipse is the independent Agent Control Plane that governs AI agents across providers (Gemini, Claude, OpenAI, n8n, custom, MCP). The MVP is a narrow, focused control plane — not a visual agent builder.
+Agentic is the independent Agent Control Plane that governs AI agents across providers (OpenAI, Claude, Gemini, n8n, MCP, custom-built). The MVP is a narrow, focused control plane — not a visual agent builder — implementing the Q4 flow (register → organize into departments → integrate with business systems → Control Center monitoring → security/governance layer; see [[Index]] traceability and [[../planning/Problem]]). Acceptance below also demonstrates the Q5 expected outcome (see [[mvp-criteria]]).
 
 ## Phase 0 - Foundations
 
@@ -165,18 +165,18 @@ Eclipse is the independent Agent Control Plane that governs AI agents across pro
 - [ ] Audit page with verify button
 - [ ] Kill switch control
 
-### Agent OS Control Center (governance for IT/security teams)
+### Agentic Control Center (governance for IT/security teams)
 - [ ] Agent identities and scoped permissions page (multi-provider)
 - [ ] Company Brain knowledge items + access-control lists page (deprioritized)
 - [ ] Approvals history page (bound to exact action + parameters, who approved)
 - [ ] Monitoring page: work completed, pending approvals, failed tasks, security incidents, agent costs
 
 ### Integration SDK (build after Control Center)
-- [ ] SDK and APIs to connect existing agents to Eclipse
+- [ ] SDK and APIs to connect existing agents to Agentic
 - [ ] Agent onboarding guide (Gemini, Claude, OpenAI, n8n, custom Python, MCP)
 - [ ] Developer documentation and examples
 
-### Agent OS Studio (DEFERRED — post-MVP)
+### Agent Studio (DEFERRED — post-MVP)
 - [ ] Visual builder for agent instructions, model, tools, knowledge and workflow
 - [ ] Department templates (Sales, Support, Finance, HR)
 - [ ] SDK and APIs to create, configure and deploy agents
@@ -245,6 +245,9 @@ Eclipse is the independent Agent Control Plane that governs AI agents across pro
 - [ ] Multi-provider governance: single policy set applies across Gemini, Claude, OpenAI, n8n, custom agents
 - [ ] Independent execution enforcement: agents cannot bypass gateway with direct credentials
 - [ ] Unified observability: one audit trail for agent activity across all supported providers
+- [ ] Agent assigned to a department with identity, responsibilities, and access permissions; managers administrate it from the Agentic Control Center
+- [ ] Agent performs a real task in an existing business system (CRM/ERP/internal API via HTTP, database via PostgreSQL, or email via SMTP) through the gateway, never holding real credentials
+- [ ] Control Center monitoring shows agent activities, completed tasks, pending approvals, failures, and security events across providers (Q5 visibility/accountability evidence)
 
 ---
 

@@ -4,7 +4,7 @@ Deployment flexibility: cloud, customer-controlled infrastructure, and private d
 
 ## Options
 
-- **Managed cloud platform** — primary offering, operated by Eclipse
+- **Managed cloud platform** — primary offering, operated by Agentic
 - **Customer-controlled infrastructure** — Docker Compose on customer's machines, self-hosted from day one
 - **Private deployments** — for customers requiring full control over data and infrastructure
 

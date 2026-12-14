@@ -7,4 +7,4 @@ Other products competing for founder bandwidth:
 Focus on one is a business decision, not just a technical one.
 
 ## Links
-- Competes for time with: [[Risks]]
+- Competes for time with: [[go-to-market/risks]]
