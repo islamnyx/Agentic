@@ -5,44 +5,23 @@ and knowledge ACL policies, and the invoke endpoint logging decisions + deny
 reasons to the ToolCall record.
 """
 
-from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from gateway.core.config import settings
 from gateway.core.opa import PolicyDecision
-from gateway.core.security import create_access_token
-from gateway.db.session import Base, get_db
+from gateway.db.session import get_db
 from gateway.main import app
 from gateway.models.agent import Agent
 from gateway.models.organization import Organization
 from gateway.models.tool import Tool
 from gateway.models.tool_call import ToolCall
 from gateway.models.user import User
-
-TEST_DATABASE_URL = "sqlite+aiosqlite:///./test_phase2.db"
-
-
-@pytest.fixture
-async def test_db():
-    test_engine = create_async_engine(TEST_DATABASE_URL, echo=False)
-    test_session = sessionmaker(test_engine, class_=AsyncSession, expire_on_commit=False)
-
-    async with test_engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-
-    async with test_session() as session:
-        yield session
-
-    async with test_engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-
-    await test_engine.dispose()
+from tests.helpers import agent_token
 
 
 class MockOpaResponse:
@@ -136,8 +115,11 @@ async def _seed_tool(test_db: AsyncSession, name: str = "read_invoices"):
 async def test_evaluate_policy_allowed(opa_result):
     """Scoped low-risk invocation is allowed."""
     opa_result.update(
-        allow=True, deny=False, require_approval=False,
-        decision="allowed", reasons=["tool invocation permitted by policy"],
+        allow=True,
+        deny=False,
+        require_approval=False,
+        decision="allowed",
+        reasons=["tool invocation permitted by policy"],
     )
     with opa_client(opa_result):
         from gateway.core.opa import evaluate_policy
@@ -168,8 +150,11 @@ async def test_evaluate_policy_allowed(opa_result):
 async def test_evaluate_policy_denied_no_scope(opa_result):
     """Invocation without a matching scope is denied with a reason."""
     opa_result.update(
-        allow=False, deny=True, require_approval=False,
-        decision="denied", reasons=["no matching scope for tool issue_refunds"],
+        allow=False,
+        deny=True,
+        require_approval=False,
+        decision="denied",
+        reasons=["no matching scope for tool issue_refunds"],
     )
     with opa_client(opa_result):
         from gateway.core.opa import evaluate_policy
@@ -200,8 +185,11 @@ async def test_evaluate_policy_denied_no_scope(opa_result):
 async def test_evaluate_policy_denied_critical_risk(opa_result):
     """Critical risk invocations are denied even when scoped."""
     opa_result.update(
-        allow=False, deny=True, require_approval=False,
-        decision="denied", reasons=["critical risk invocations are denied"],
+        allow=False,
+        deny=True,
+        require_approval=False,
+        decision="denied",
+        reasons=["critical risk invocations are denied"],
     )
     with opa_client(opa_result):
         from gateway.core.opa import evaluate_policy
@@ -231,8 +219,11 @@ async def test_evaluate_policy_denied_critical_risk(opa_result):
 async def test_evaluate_policy_require_approval_high_risk(opa_result):
     """High-risk scoped invocations require approval."""
     opa_result.update(
-        allow=False, deny=False, require_approval=True,
-        decision="require_approval", reasons=["high risk invocation requires approval"],
+        allow=False,
+        deny=False,
+        require_approval=True,
+        decision="require_approval",
+        reasons=["high risk invocation requires approval"],
     )
     with opa_client(opa_result):
         from gateway.core.opa import evaluate_policy
@@ -262,8 +253,11 @@ async def test_evaluate_policy_require_approval_high_risk(opa_result):
 async def test_evaluate_policy_cross_department_denied(opa_result):
     """Cross-organization high-risk calls are denied/require approval."""
     opa_result.update(
-        allow=False, deny=True, require_approval=False,
-        decision="denied", reasons=["cross-department high-risk call denied"],
+        allow=False,
+        deny=True,
+        require_approval=False,
+        decision="denied",
+        reasons=["cross-department high-risk call denied"],
     )
     with opa_client(opa_result):
         from gateway.core.opa import evaluate_policy
@@ -296,8 +290,11 @@ async def test_evaluate_policy_cross_department_denied(opa_result):
 async def test_evaluate_policy_knowledge_acl_denied(opa_result):
     """Reading a confidential knowledge item without ACL grant is denied."""
     opa_result.update(
-        allow=False, deny=True, require_approval=False,
-        decision="denied", reasons=["knowledge item read not permitted by ACL"],
+        allow=False,
+        deny=True,
+        require_approval=False,
+        decision="denied",
+        reasons=["knowledge item read not permitted by ACL"],
     )
     with opa_client(opa_result):
         from gateway.core.opa import evaluate_policy
@@ -363,6 +360,7 @@ async def test_evaluate_policy_opa_unreachable_fail_closed():
 @pytest.mark.asyncio
 async def test_invoke_allowed_logs_decision(test_db: AsyncSession):
     """Allowed invoke is recorded with decision=allowed and policy reason."""
+
     async def override_get_db():
         yield test_db
 
@@ -377,13 +375,8 @@ async def test_invoke_allowed_logs_decision(test_db: AsyncSession):
             deny=False,
             require_approval=False,
         )
-        with patch(
-            "gateway.api.v1.tools.evaluate_policy", return_value=allowed
-        ):
-            token = create_access_token(
-                data={"sub": agent.id, "agent_id": agent.id},
-                expires_delta=timedelta(minutes=30),
-            )
+        with patch("gateway.api.v1.tools.evaluate_policy", return_value=allowed):
+            token = await agent_token(test_db, agent)
             async with AsyncClient(
                 transport=ASGITransport(app=app), base_url="http://testserver"
             ) as client:
@@ -397,9 +390,7 @@ async def test_invoke_allowed_logs_decision(test_db: AsyncSession):
             assert body["decision"] == "allowed"
             assert "policy" in body["reason"]
 
-        result = await test_db.execute(
-            select(ToolCall).where(ToolCall.agent_id == agent.id)
-        )
+        result = await test_db.execute(select(ToolCall).where(ToolCall.agent_id == agent.id))
         call = result.scalars().first()
         assert call is not None
         assert call.decision == "allowed"
@@ -411,6 +402,7 @@ async def test_invoke_allowed_logs_decision(test_db: AsyncSession):
 @pytest.mark.asyncio
 async def test_invoke_denied_logs_reason(test_db: AsyncSession):
     """Denied invoke returns 403 and records decision=denied with deny reason."""
+
     async def override_get_db():
         yield test_db
 
@@ -425,13 +417,8 @@ async def test_invoke_denied_logs_reason(test_db: AsyncSession):
             deny=True,
             require_approval=False,
         )
-        with patch(
-            "gateway.api.v1.tools.evaluate_policy", return_value=denied
-        ):
-            token = create_access_token(
-                data={"sub": agent.id, "agent_id": agent.id},
-                expires_delta=timedelta(minutes=30),
-            )
+        with patch("gateway.api.v1.tools.evaluate_policy", return_value=denied):
+            token = await agent_token(test_db, agent)
             async with AsyncClient(
                 transport=ASGITransport(app=app), base_url="http://testserver"
             ) as client:
@@ -445,9 +432,7 @@ async def test_invoke_denied_logs_reason(test_db: AsyncSession):
             assert detail["decision"] == "denied"
             assert detail["reasons"]
 
-        result = await test_db.execute(
-            select(ToolCall).where(ToolCall.agent_id == agent.id)
-        )
+        result = await test_db.execute(select(ToolCall).where(ToolCall.agent_id == agent.id))
         call = result.scalars().first()
         assert call is not None
         assert call.decision == "denied"
@@ -459,6 +444,7 @@ async def test_invoke_denied_logs_reason(test_db: AsyncSession):
 @pytest.mark.asyncio
 async def test_invoke_require_approval(test_db: AsyncSession):
     """Require-approval invoke returns 409 and records decision=require_approval."""
+
     async def override_get_db():
         yield test_db
 
@@ -473,13 +459,8 @@ async def test_invoke_require_approval(test_db: AsyncSession):
             deny=False,
             require_approval=True,
         )
-        with patch(
-            "gateway.api.v1.tools.evaluate_policy", return_value=approval
-        ):
-            token = create_access_token(
-                data={"sub": agent.id, "agent_id": agent.id},
-                expires_delta=timedelta(minutes=30),
-            )
+        with patch("gateway.api.v1.tools.evaluate_policy", return_value=approval):
+            token = await agent_token(test_db, agent)
             async with AsyncClient(
                 transport=ASGITransport(app=app), base_url="http://testserver"
             ) as client:
@@ -492,12 +473,28 @@ async def test_invoke_require_approval(test_db: AsyncSession):
             detail = resp.json()["detail"]
             assert detail["decision"] == "require_approval"
 
-        result = await test_db.execute(
-            select(ToolCall).where(ToolCall.agent_id == agent.id)
-        )
+        result = await test_db.execute(select(ToolCall).where(ToolCall.agent_id == agent.id))
         call = result.scalars().first()
         assert call is not None
         assert call.decision == "require_approval"
     finally:
         app.dependency_overrides.pop(get_db, None)
 
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        None,
+        True,
+        {},
+        {"allow": "false"},
+        {"allow": False, "deny": False, "require_approval": False},
+        {"allow": True, "deny": True, "require_approval": False, "decision": "allowed"},
+    ],
+)
+async def test_opa_invalid_or_undefined_decision_fails_closed(result):
+    from gateway.core.opa import evaluate_policy
+
+    with opa_client(result):
+        decision = await evaluate_policy({})
+    assert decision.deny and not decision.allow and not decision.require_approval

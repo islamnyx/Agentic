@@ -14,17 +14,32 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from gateway.core.approvals import require_approval
 from gateway.core.audit import AuditService
-from gateway.core.opa import evaluate_policy
-from gateway.models.audit_entry import AuditEntry
+from gateway.core.config import settings
+from gateway.core.opa import enforce_session_policy, evaluate_policy
+from gateway.core.session_context import prepare_context
 from gateway.models.tool import Tool
 from gateway.models.tool_call import ToolCall
+
+
+class McpApprovalRequired(Exception):
+    """An owner must approve this exact MCP method and parameters."""
+
+    def __init__(self, approval_id: str, reasons: list[str]):
+        self.detail = {
+            "decision": "require_approval",
+            "approval_id": approval_id,
+            "reasons": reasons,
+        }
+        super().__init__("MCP call requires approval")
 
 
 class McpProxyError(Exception):
@@ -33,9 +48,7 @@ class McpProxyError(Exception):
 
 # PII detectors (best-effort, defense-in-depth; not a certified DLP guarantee).
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
-_PHONE_RE = re.compile(
-    r"\b(?:\+?1[-.\s]?)?(?:\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4})\b"
-)
+_PHONE_RE = re.compile(r"\b(?:\+?1[-.\s]?)?(?:\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4})\b")
 _SSN_RE = re.compile(r"\b\d{3}[-.\s]\d{2}[-.\s]\d{4}\b")
 _CARD_RE = re.compile(r"\b(?:\d[ -]?){13,16}\b")
 
@@ -84,9 +97,7 @@ def redact_pii(value: Any) -> Any:
 class MCPProxy:
     """MCP JSON-RPC proxy with policy enforcement, audit, and PII redaction."""
 
-    async def _server_url(
-        self, db: AsyncSession, server_name: str
-    ) -> str | None:
+    async def _server_url(self, db: AsyncSession, server_name: str) -> str | None:
         result = await db.execute(
             select(Tool).where(
                 Tool.name == server_name,
@@ -124,7 +135,7 @@ class MCPProxy:
                 "tenant_id": agent.organization_id,
             },
             "context": {
-                "session_id": params.get("session_id", ""),
+                "timestamp": datetime.now(UTC).isoformat(),
                 "risk_level": params.get("risk_level", "medium"),
                 "data_labels": params.get("data_labels", ["internal"]),
             },
@@ -144,7 +155,7 @@ class MCPProxy:
         tool_call = ToolCall(
             agent_id=agent.id,
             tool_id=tool,
-            parameters=json.dumps(params),
+            parameters=json.dumps(redact_pii(params)),
             result=result,
             decision=decision,
             decision_reason=reason,
@@ -163,7 +174,7 @@ class MCPProxy:
                 "method": method,
                 "decision": decision,
                 "reason": reason,
-                "parameters": params,
+                "parameters": redact_pii(params),
             },
         )
         await db.commit()
@@ -187,46 +198,7 @@ class MCPProxy:
         MCP server. Returns the server's tool list (filtered by policy if
         desired).
         """
-        url = await self._server_url(db, server_name)
-        if not url:
-            raise McpProxyError(f"MCP server {server_name!r} not found or inactive")
-
-        policy_input = self._build_policy_input(
-            agent, server_name, "tools/list", {}, db
-        )
-        decision = await evaluate_policy(policy_input)
-
-        tool_id = await self._resolve_tool_id(db, server_name)
-        if decision.deny:
-            await self._audit(
-                db, agent, tool_id, "tools/list", {}, "denied",
-                "; ".join(decision.reasons) or "denied by policy",
-            )
-            raise McpProxyError(
-                "Tool discovery denied: "
-                + "; ".join(decision.reasons) or "denied by policy"
-            )
-
-        payload = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
-        try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
-                resp = await client.post(url, json=payload)
-                resp.raise_for_status()
-                data = resp.json()
-        except httpx.RequestError as exc:
-            await self._audit(
-                db, agent, tool_id, "tools/list", {}, "denied",
-                f"MCP server unreachable: {exc}",
-            )
-            raise McpProxyError(f"MCP server unreachable: {exc}") from exc
-
-        redacted = redact_pii(data)
-        await self._audit(
-            db, agent, tool_id, "tools/list", {}, "allowed",
-            "; ".join(decision.reasons) or "allowed by policy",
-            result=json.dumps(redacted),
-        )
-        return redacted
+        return await self.call(db, agent, server_name, "tools/list", {})
 
     async def call(
         self,
@@ -236,37 +208,64 @@ class MCPProxy:
         method: str,
         params: dict[str, Any],
         secret: str | None = None,
+        bound_session: str | None = None,
     ) -> dict[str, Any]:
         """Forward an MCP call to a server, policy-enforced and audited."""
         url = await self._server_url(db, server_name)
         if not url:
             raise McpProxyError(f"MCP server {server_name!r} not found or inactive")
 
-        policy_input = self._build_policy_input(
-            agent, server_name, method, params, db
+        policy_input = self._build_policy_input(agent, server_name, method, params, db)
+        await prepare_context(db, agent, policy_input, "mcp", bound_session)
+        decision = await enforce_session_policy(
+            db, policy_input, "mcp", await evaluate_policy(policy_input)
         )
-        decision = await evaluate_policy(policy_input)
 
         tool_id = await self._resolve_tool_id(db, server_name)
         if decision.deny:
             await self._audit(
-                db, agent, tool_id, method, params, "denied",
+                db,
+                agent,
+                tool_id,
+                method,
+                params,
+                "denied",
                 "; ".join(decision.reasons) or "denied by policy",
             )
             raise McpProxyError(
-                "MCP call denied: "
-                + "; ".join(decision.reasons) or "denied by policy"
+                "MCP call denied: " + "; ".join(decision.reasons) or "denied by policy"
             )
+        pending = None
         if decision.require_approval:
+            pending = await require_approval(db, agent, tool_id, policy_input)
+        if pending:
             await self._audit(
-                db, agent, tool_id, method, params, "require_approval",
+                db,
+                agent,
+                tool_id,
+                method,
+                params,
+                "require_approval",
                 "; ".join(decision.reasons) or "requires approval",
             )
-            raise McpProxyError(
-                "MCP call requires approval: "
-                + "; ".join(decision.reasons) or "requires approval"
-            )
+            raise McpApprovalRequired(pending.id, decision.reasons)
 
+        await AuditService().append(
+            db,
+            "mcp.decision",
+            actor_id=agent.id,
+            actor_type="agent",
+            resource_type="mcp_server",
+            resource_id=tool_id,
+            details={
+                "method": method,
+                "decision": "allowed",
+                "session_id": policy_input["context"]["session_id"],
+                "data_labels": policy_input["context"]["data_labels"],
+            },
+        )
+        if settings.POLICY_DRY_RUN:
+            return {"simulated": True}
         payload = {
             "jsonrpc": "2.0",
             "id": 2,
@@ -282,16 +281,26 @@ class MCPProxy:
                 resp = await client.post(url, json=payload, headers=headers)
                 resp.raise_for_status()
                 data = resp.json()
-        except httpx.RequestError as exc:
+        except (httpx.HTTPError, ValueError) as exc:
             await self._audit(
-                db, agent, tool_id, method, params, "denied",
-                f"MCP server unreachable: {exc}",
+                db,
+                agent,
+                tool_id,
+                method,
+                params,
+                "denied",
+                "MCP request failed",
             )
-            raise McpProxyError(f"MCP server unreachable: {exc}") from exc
+            raise McpProxyError("MCP request failed") from exc
 
         redacted = redact_pii(data)
         await self._audit(
-            db, agent, tool_id, method, params, "allowed",
+            db,
+            agent,
+            tool_id,
+            method,
+            params,
+            "allowed",
             "; ".join(decision.reasons) or "allowed by policy",
             result=json.dumps(redacted),
         )

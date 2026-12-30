@@ -8,16 +8,15 @@ Provides:
 
 import uuid
 from datetime import datetime
-from enum import Enum
-from typing import Optional
+from enum import StrEnum
 
 import sqlalchemy as sa
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column
 
 from gateway.db.base import Base
 
 
-class TrustLabel(str, Enum):
+class TrustLabel(StrEnum):
     """Trust levels for data provenance."""
 
     INTERNAL = "internal"
@@ -42,11 +41,9 @@ class DataLabel(Base):
     assigned_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
     )
-    label_metadata: Mapped[Optional[str]] = mapped_column("metadata", sa.Text, nullable=True)  # JSON
+    label_metadata: Mapped[str | None] = mapped_column("metadata", sa.Text, nullable=True)  # JSON
 
-    __table_args__ = (
-        sa.Index("ix_data_labels_resource", "resource_type", "resource_id"),
-    )
+    __table_args__ = (sa.Index("ix_data_labels_resource", "resource_type", "resource_id"),)
 
 
 class SessionContext(Base):
@@ -63,22 +60,29 @@ class SessionContext(Base):
     # Accumulated trust labels in this session (JSON array of labels)
     labels: Mapped[str] = mapped_column(sa.Text, nullable=False)  # JSON array of TrustLabel values
     # Last seen label (most recent/untrusted)
-    current_label: Mapped[str] = mapped_column(sa.String(30), nullable=False, default=TrustLabel.INTERNAL)
+    current_label: Mapped[str] = mapped_column(
+        sa.String(30), nullable=False, default=TrustLabel.INTERNAL
+    )
     # Metadata for the session
-    session_metadata: Mapped[Optional[str]] = mapped_column("metadata", sa.Text, nullable=True)  # JSON
+    session_metadata: Mapped[str | None] = mapped_column("metadata", sa.Text, nullable=True)  # JSON
     created_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
     )
     updated_at: Mapped[datetime] = mapped_column(
-        sa.DateTime(timezone=True), server_default=sa.func.now(), onupdate=sa.func.now(), nullable=False
+        sa.DateTime(timezone=True),
+        server_default=sa.func.now(),
+        onupdate=sa.func.now(),
+        nullable=False,
     )
 
     def get_labels(self) -> list[str]:
         import json
+
         return json.loads(self.labels) if self.labels else []
 
     def add_label(self, label: str) -> None:
         import json
+
         labels = self.get_labels()
         if label not in labels:
             labels.append(label)
@@ -103,7 +107,7 @@ class SessionAwareRule(Base):
         sa.String(36), primary_key=True, default=lambda: str(uuid.uuid4())
     )
     name: Mapped[str] = mapped_column(sa.String(100), nullable=False, unique=True, index=True)
-    description: Mapped[Optional[str]] = mapped_column(sa.Text, nullable=True)
+    description: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
     # Condition: JSON describing when the rule applies
     # Example: {"session_label": "web", "tool_category": "external", "action": "write"}
     condition: Mapped[str] = mapped_column(sa.Text, nullable=False)  # JSON
@@ -117,5 +121,8 @@ class SessionAwareRule(Base):
         sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
     )
     updated_at: Mapped[datetime] = mapped_column(
-        sa.DateTime(timezone=True), server_default=sa.func.now(), onupdate=sa.func.now(), nullable=False
+        sa.DateTime(timezone=True),
+        server_default=sa.func.now(),
+        onupdate=sa.func.now(),
+        nullable=False,
     )

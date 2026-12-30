@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 from alembic import context
 
 # Import all models so Alembic can detect them for autogenerate
+from gateway.core.config import settings
 from gateway.db.session import Base  # noqa: F401
 from gateway.models.agent import Agent  # noqa: F401
 from gateway.models.agent_token import AgentToken  # noqa: F401
@@ -35,6 +36,7 @@ from gateway.models.session_context import (  # noqa: F401
 )
 
 config = context.config
+config.set_main_option("sqlalchemy.url", settings.DATABASE_URL.replace("%", "%%"))
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)

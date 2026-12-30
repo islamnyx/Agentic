@@ -4,8 +4,7 @@ Endpoints for recording and querying the Control Center business metrics:
 dashboard metrics, security incidents, and agent costs.
 """
 
-from datetime import datetime, timezone
-from typing import Optional
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
@@ -25,6 +24,12 @@ from gateway.schemas.metrics import (
 router = APIRouter()
 
 
+def _organization(agent, requested: str | None) -> str:
+    if requested is not None and requested != agent.organization_id:
+        raise HTTPException(403, "Organization mismatch")
+    return agent.organization_id
+
+
 # ---------------------------------------------------------------------------
 # Dashboard metrics
 # ---------------------------------------------------------------------------
@@ -41,7 +46,7 @@ async def record_dashboard_metric(
     db: AsyncSession = Depends(get_db),
 ):
     """Record a dashboard metric sample."""
-    org_id = body.organization_id or str(current_agent.organization_id)
+    org_id = _organization(current_agent, body.organization_id)
     metric = DashboardMetric(
         metric_name=body.metric_name,
         metric_value=body.metric_value,
@@ -56,20 +61,18 @@ async def record_dashboard_metric(
 
 @router.get("/metrics/dashboard", response_model=list[DashboardMetricResponse])
 async def list_dashboard_metrics(
-    metric_name: Optional[str] = Query(None),
-    organization_id: Optional[str] = Query(None),
-    limit: int = Query(100, le=1000),
+    metric_name: str | None = Query(None),
+    organization_id: str | None = Query(None),
+    limit: int = Query(100, ge=1, le=1000),
     current_agent=Depends(get_current_agent),
     db: AsyncSession = Depends(get_db),
 ):
     """List dashboard metric samples, newest first."""
-    query = select(DashboardMetric).order_by(
-        DashboardMetric.recorded_at.desc()
-    )
+    query = select(DashboardMetric).order_by(DashboardMetric.recorded_at.desc())
     if metric_name:
         query = query.where(DashboardMetric.metric_name == metric_name)
-    if organization_id:
-        query = query.where(DashboardMetric.organization_id == organization_id)
+    organization_id = _organization(current_agent, organization_id)
+    query = query.where(DashboardMetric.organization_id == organization_id)
     query = query.limit(limit)
     result = await db.execute(query)
     return result.scalars().all()
@@ -91,7 +94,7 @@ async def record_security_incident(
     db: AsyncSession = Depends(get_db),
 ):
     """Record a detected security incident."""
-    org_id = body.organization_id or str(current_agent.organization_id)
+    org_id = _organization(current_agent, body.organization_id)
     incident = SecurityIncident(
         incident_type=body.incident_type,
         severity=body.severity,
@@ -110,11 +113,11 @@ async def record_security_incident(
 
 @router.get("/metrics/security-incidents", response_model=list[SecurityIncidentResponse])
 async def list_security_incidents(
-    incident_type: Optional[str] = Query(None),
-    severity: Optional[str] = Query(None),
-    resolved: Optional[bool] = Query(None),
-    organization_id: Optional[str] = Query(None),
-    limit: int = Query(100, le=1000),
+    incident_type: str | None = Query(None),
+    severity: str | None = Query(None),
+    resolved: bool | None = Query(None),
+    organization_id: str | None = Query(None),
+    limit: int = Query(100, ge=1, le=1000),
     current_agent=Depends(get_current_agent),
     db: AsyncSession = Depends(get_db),
 ):
@@ -126,8 +129,8 @@ async def list_security_incidents(
         query = query.where(SecurityIncident.severity == severity)
     if resolved is not None:
         query = query.where(SecurityIncident.resolved == resolved)
-    if organization_id:
-        query = query.where(SecurityIncident.organization_id == organization_id)
+    organization_id = _organization(current_agent, organization_id)
+    query = query.where(SecurityIncident.organization_id == organization_id)
     query = query.limit(limit)
     result = await db.execute(query)
     return result.scalars().all()
@@ -141,15 +144,16 @@ async def resolve_security_incident(
 ):
     """Mark a security incident as resolved."""
     result = await db.execute(
-        select(SecurityIncident).where(SecurityIncident.id == incident_id)
+        select(SecurityIncident).where(
+            SecurityIncident.id == incident_id,
+            SecurityIncident.organization_id == current_agent.organization_id,
+        )
     )
     incident = result.scalar_one_or_none()
     if not incident:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Incident not found"
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Incident not found")
     incident.resolved = True
-    incident.resolved_at = datetime.now(timezone.utc)
+    incident.resolved_at = datetime.now(UTC)
     incident.resolved_by = str(current_agent.id)
     await db.commit()
     return {"id": incident_id, "resolved": True}
@@ -171,7 +175,9 @@ async def record_agent_cost(
     db: AsyncSession = Depends(get_db),
 ):
     """Record a per-agent cost sample."""
-    org_id = body.organization_id or str(current_agent.organization_id)
+    org_id = _organization(current_agent, body.organization_id)
+    if body.agent_id != current_agent.id:
+        raise HTTPException(403, "Agent mismatch")
     cost = AgentCost(
         agent_id=body.agent_id,
         organization_id=org_id,
@@ -187,10 +193,10 @@ async def record_agent_cost(
 
 @router.get("/metrics/agent-costs", response_model=list[AgentCostResponse])
 async def list_agent_costs(
-    agent_id: Optional[str] = Query(None),
-    cost_type: Optional[str] = Query(None),
-    organization_id: Optional[str] = Query(None),
-    limit: int = Query(100, le=1000),
+    agent_id: str | None = Query(None),
+    cost_type: str | None = Query(None),
+    organization_id: str | None = Query(None),
+    limit: int = Query(100, ge=1, le=1000),
     current_agent=Depends(get_current_agent),
     db: AsyncSession = Depends(get_db),
 ):
@@ -200,8 +206,8 @@ async def list_agent_costs(
         query = query.where(AgentCost.agent_id == agent_id)
     if cost_type:
         query = query.where(AgentCost.cost_type == cost_type)
-    if organization_id:
-        query = query.where(AgentCost.organization_id == organization_id)
+    organization_id = _organization(current_agent, organization_id)
+    query = query.where(AgentCost.organization_id == organization_id)
     query = query.limit(limit)
     result = await db.execute(query)
     return result.scalars().all()

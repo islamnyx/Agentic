@@ -262,3 +262,8 @@ async def test_evaluate_policy_agt_runtime_error_fail_closed():
             settings.POLICY_DRY_RUN = False
     assert decision.decision == "denied"
     assert decision.deny is True
+
+
+@pytest.mark.parametrize("verdict", [None, "", "unknown", "not_allowed"])
+def test_unknown_verdict_denied(verdict):
+    assert _verdict_to_decision(verdict).deny

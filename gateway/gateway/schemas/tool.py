@@ -1,7 +1,7 @@
 """Pydantic schemas for tools and tool invocation."""
 
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -9,18 +9,17 @@ from pydantic import BaseModel, ConfigDict
 
 class ToolCreate(BaseModel):
     name: str
-    description: Optional[str] = None
-    connector_type: str = "native"
-    config: Optional[str] = None
+    description: str | None = None
+    connector_type: Literal["native", "mcp", "http", "smtp", "postgres", "playwright"] = "native"
+    config: str | None = None
     is_active: bool = True
 
 
 class ToolResponse(BaseModel):
     id: UUID
     name: str
-    description: Optional[str]
+    description: str | None
     connector_type: str
-    config: Optional[str]
     is_active: bool
     created_at: datetime
 
@@ -29,11 +28,11 @@ class ToolResponse(BaseModel):
 
 class ToolInvokeRequest(BaseModel):
     parameters: dict[str, Any] = {}
-    lease_token: Optional[str] = None
+    lease_token: str | None = None
 
 
 class ToolInvokeResponse(BaseModel):
     decision: str
     reason: str
-    result: Optional[dict[str, Any]] = None
+    result: dict[str, Any] | None = None
     tool_call_id: UUID

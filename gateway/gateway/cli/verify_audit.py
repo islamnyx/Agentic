@@ -15,12 +15,12 @@ import json
 import os
 import sys
 
-from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
 
+from gateway.core.audit import AnchorService, AuditService
 from gateway.db.session import Base
 from gateway.models.audit_entry import AuditEntry  # noqa: F401  (register model)
-from gateway.core.audit import AnchorService, AuditService
 
 
 async def _run(
@@ -44,7 +44,7 @@ async def _run(
         if anchor:
             result = await service.anchor_root(session, AnchorService())
             print(
-                f"anchor: signed_root={result.get('signed_root','')[:16]}... "
+                f"anchor: signed_root={result.get('signed_root', '')[:16]}... "
                 f"anchor_written={bool(result.get('anchor'))}"
             )
 
@@ -83,9 +83,7 @@ def main() -> int:
         help="Verify the external anchor log chain",
     )
     args = parser.parse_args()
-    return asyncio.run(
-        _run(args.db_url, args.export, args.anchor, args.verify_anchors)
-    )
+    return asyncio.run(_run(args.db_url, args.export, args.anchor, args.verify_anchors))
 
 
 if __name__ == "__main__":

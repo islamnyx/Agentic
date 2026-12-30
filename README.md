@@ -119,6 +119,7 @@ Agentic/
 ├── README.md                  # this file
 ├── CONTRIBUTING.md            # coding standards & conventions
 ├── docker-compose.yml         # postgres + opa + gateway (one-command stack)
+├── console/                   # owner Control Center (Next.js / TypeScript)
 ├── gateway/                   # the Agentic gateway service (Python / FastAPI)
 │   ├── gateway/
 │   │   ├── api/v1/            # REST API: agents, tools, departments, approvals,
@@ -130,7 +131,7 @@ Agentic/
 │   ├── alembic/               # database migrations
 │   ├── policies/              # OPA Rego policies (allow, department, knowledge)
 │   ├── schemas/               # policy-input JSON schema (gateway ⇄ OPA contract)
-│   └── tests/                 # pytest suite (test_phase1 … test_phase5, smoke, tools)
+│   └── tests/                 # pytest suite (test_phase1 … test_phase6, smoke, tools)
 ├── scripts/
 │   └── attack_demo.py         # demo: a compromised agent attacks, policy blocks it
 ├── adr/                       # architecture decision records
@@ -149,15 +150,18 @@ cd Agentic
 docker compose up --build
 ```
 
-This starts three services and runs database migrations automatically:
+Compose starts four services and runs database migrations automatically.
 
 | Service | URL | Notes |
 |---------|-----|-------|
+| Control Center | <http://localhost:3000> | Owner sign-in and an interactive demo |
 | Gateway (FastAPI) | <http://localhost:8000> | API docs at <http://localhost:8000/docs> |
 | PostgreSQL 16 | `localhost:5432` | db/user/password: `gateway` (dev defaults) |
 | OPA policy engine | <http://localhost:8181> | `openpolicyagent/opa:0.68.0` |
 
-Verify it's up:
+Open the [Control Center](http://localhost:3000) and choose **Explore demo workspace** to try the controls with sample data. For live access, [create an organization and its first owner](#local-setup-and-authentication), then sign in with that owner's email and password. See the [console guide](technical/phases/phase-7.md) for details.
+
+Check gateway health with the following command.
 
 ```bash
 curl http://localhost:8000/health
@@ -165,6 +169,12 @@ curl http://localhost:8000/health
 ```
 
 > ⚠️ The Compose file ships development defaults (`SECRET_KEY=dev-secret-change-me`, `gateway/gateway` database password). Override them before any non-local use.
+
+### Integration Hub
+
+Open [Integrations in demo mode](http://localhost:3000/#demo-integrations) and choose **Connect n8n → Connect sample account**. With a live owner login, enter your n8n workspace address and API key, choose **Find my workflows**, then select workflows and save. Agentic lists the workflows your key can see. No exports or code are required. Review the saved selection in **My connections** or **Agents**. Workflows continue to run in n8n. Only actions routed through Agentic receive gateway enforcement.
+
+Set a stable private gateway `SECRET_KEY` before connecting live accounts. For self-hosted networking, API permissions and manual n8n, Python or REST check-ins, see the [setup guide](technical/phases/integration-hub.md) and [Python SDK](sdk/python/README.md).
 
 ## Local development
 
@@ -186,7 +196,31 @@ alembic upgrade head
 uvicorn gateway.main:app --reload --port 8000
 ```
 
+To develop the console or explore the demo independently, use Node.js 24 in a separate terminal from the repository root.
+
+```bash
+cd console
+npm ci
+npm run dev
+```
+
+The console uses `http://127.0.0.1:8000` for the gateway by default. Set `GATEWAY_URL` on the Next.js server to change it.
+
 ## Using the gateway
+
+### Local setup and authentication
+
+Use the interactive API at [/docs](http://localhost:8000/docs) on a trusted development machine. Keep this build on loopback. The first account for an empty organization is created without a prior identity check.
+
+For registry changes, set `OPERATOR_KEY` to a random, private value before starting the gateway. Send it in the `X-Operator-Key` header on `POST /v1/tools/` and `POST /v1/session-rules`. Both endpoints affect the entire installation and are disabled without the key. Agents can list tools in their scopes without seeing connector configuration. Keep this key separate from `SECRET_KEY` and out of agent prompts and source control.
+
+1. Create an organization with `POST /v1/agents/organizations`. Register its first user through `POST /v1/agents/users` with the organization ID, email, password and `role` set to `admin`. Further users, department management and knowledge grants require that organization's administrator.
+2. Use HTTP Basic with the owner's email and password for agent registration, listing, token issuance, revocation, activity and approval review. Supply the matching owner and organization IDs when registering an agent. Use TLS outside local development.
+3. Send `{"agent_id":"<uuid>","session_id":"<unique-run-id>"}` to `POST /v1/auth/login` as the owner. Login rotates the agent's previous token. Omit the session ID to keep using the agent's default session. Tokens issued before this change must be replaced.
+4. Give the agent only its bearer token. Keep the owner credentials in the trusted client. Use the same session ID on renewal to preserve provenance. An invocation that specifies a different session ID is rejected.
+5. When a call returns HTTP 409, the owner can inspect `GET /v1/approvals/pending` and submit `POST /v1/approvals/{id}/approve` or `/deny`. Retry the original request after approval. Changing its parameters or trust context requires a fresh decision.
+
+See the [session policy walkthrough](technical/phases/phase-6.md) for the acceptance test.
 
 An agent with a token invokes a governed tool:
 
@@ -213,6 +247,8 @@ Base path: `/v1` (interactive docs: `/docs`). Health check: `GET /health`.
 | Area | Endpoints |
 |------|-----------|
 | Agents & identity | `/agents`, `/agents/organizations`, `/agents/users`, `/auth` |
+| Session context | `/sessions`, `/sessions/{session_id}`, `/labels`, `/session-rules` |
+| Activity | `GET /activity` with optional `agent_id`, `decision`, `limit` and `offset` |
 | Tools & execution | `/tools`, `/tools/{tool}/invoke` |
 | Departments | `/departments` |
 | Approvals | approval queue & decisions (exact-parameter-bound, expiring, single-use) |
@@ -234,7 +270,7 @@ See [technical/request-flow.md](technical/request-flow.md) for the end-to-end re
 | MCP | JSON-RPC proxy in-gateway; Playwright MCP for browser automation |
 | Observability | OpenTelemetry (traces, metrics, costs) |
 | Deployment | Docker Compose — self-hostable from day one |
-| Planned console | Next.js + TypeScript (Phase 7 — not yet built) |
+| Control Center | Next.js, React, TypeScript and Tailwind CSS |
 
 ## Project status
 
@@ -249,7 +285,7 @@ Implementation follows [technical/phases/index.md](technical/phases/index.md):
 | 4 | Approvals platform + emergency kill switch | ✅ Done |
 | 5 | Audit: hash-chained log, verify CLI, metrics, OpenTelemetry | ✅ Done |
 | 6 | Cross-step / session-aware policies | 🚧 In progress |
-| 7 | Agentic Control Center console | 📋 Planned |
+| 7 | Agentic Control Center console | Owner console and Integration Hub with n8n workflow discovery, manual check-in, Python SDK and REST. Additional adapters and business reporting remain open. |
 | 8 | Red-team hardening, pen-test, demo | 📋 Planned |
 
 Agent Studio (visual agent builder) and a bespoke orchestration engine are intentionally **deferred post-MVP** — Agentic governs agents built anywhere; it doesn't need to be where they're built. MVP acceptance criteria: [technical/mvp-criteria.md](technical/mvp-criteria.md).
@@ -285,14 +321,15 @@ Threat model & mitigations: [technical/security-engine.md](technical/security-en
 ## Testing
 
 ```bash
-# Full suite (CI runs this against a PostgreSQL 16 service)
-pytest gateway/tests
+# Local tests from the repository root
+cd gateway
+python -m pytest
 
 # Lint
-ruff check gateway/
+ruff check gateway tests
 ```
 
-CI (`.github/workflows/ci.yml`) runs the pytest suite on every push/PR to `main` with Python 3.12 and a PostgreSQL service. Test files follow the phases: `test_phase1.py` … `test_phase5.py`, plus `test_tools.py`, `test_smoke.py`, and `test_agt_policy.py`.
+CI runs Python 3.12 with an 80% coverage threshold, applies migrations to PostgreSQL 16, and starts OPA 0.68. Most tests use isolated in-memory SQLite databases. The live invoice test runs when `GATEWAY_TEST_POSTGRES_URL` points at a fresh, migrated, disposable database and OPA is running. It creates test accounts and tools. Never point it at customer data. The Rego tests also run directly in the pinned OPA image.
 
 ## Contributing
 

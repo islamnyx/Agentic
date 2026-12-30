@@ -1,0 +1,5 @@
+extend = "../../pyproject.toml"
+
+# FastAPI interprets these declarations when constructing the route.
+[lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query"]

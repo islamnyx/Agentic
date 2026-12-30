@@ -9,9 +9,10 @@ Phase 6 adds session-aware rule evaluation for trust label propagation.
 from typing import Any
 
 import httpx
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from gateway.core.config import settings
-from gateway.core.session_context import get_session_context_service
+from gateway.core.session_context import session_rule
 
 
 class PolicyDecision:
@@ -37,7 +38,7 @@ class PolicyDecision:
         return f"PolicyDecision(decision={self.decision!r}, reasons={self.reasons})"
 
 
-async def _evaluate_opa(input_doc: dict[str, Any]) -> PolicyDecision:
+async def evaluate_policy(input_doc: dict[str, Any]) -> PolicyDecision:
     """Send `input_doc` to OPA and return the evaluated decision.
 
     Falls back to a safe deny decision if OPA is unreachable.
@@ -68,86 +69,50 @@ async def _evaluate_opa(input_doc: dict[str, Any]) -> PolicyDecision:
             require_approval=False,
         )
 
-    allow = bool(result.get("allow"))
-    deny = bool(result.get("deny"))
-    require_approval = bool(result.get("require_approval"))
-    decision = result.get("decision")
-    if not decision:
-        if deny:
-            decision = "denied"
-        elif require_approval:
+    # Rego can return both allow and require_approval. Denial takes precedence.
+    if not isinstance(result, dict) or any(
+        type(result.get(key)) is not bool for key in ("allow", "deny", "require_approval")
+    ):
+        return PolicyDecision("denied", ["Invalid OPA policy result"], False, True, False)
+
+    decision = "denied"
+    if not result["deny"]:
+        if result["require_approval"]:
             decision = "require_approval"
-        elif allow:
+        elif result["allow"]:
             decision = "allowed"
-        else:
-            decision = "denied"
-    reasons = result.get("reasons", []) or []
+
+    reasons = result.get("reasons", [])
     if isinstance(reasons, str):
         reasons = [reasons]
+    if (
+        result.get("decision", decision) != decision
+        or not isinstance(reasons, list)
+        or not all(isinstance(r, str) for r in reasons)
+    ):
+        return PolicyDecision("denied", ["Inconsistent OPA policy result"], False, True, False)
 
     return PolicyDecision(
-        decision=decision,
-        reasons=reasons,
-        allow=allow,
-        deny=deny,
-        require_approval=require_approval,
-        raw=result,
+        decision,
+        reasons,
+        decision == "allowed",
+        decision == "denied",
+        decision == "require_approval",
+        result,
     )
 
 
-async def evaluate_policy(input_doc: dict[str, Any]) -> PolicyDecision:
-    """Evaluate policy with OPA + session-aware rules.
-
-    If input contains session_id, also evaluates session-aware rules
-    (trust label propagation, untrusted -> external send -> require_approval).
-    """
-    # First, evaluate base OPA policy
-    opa_decision = await _evaluate_opa(input_doc)
-
-    # If OPA already denies, return immediately (fail closed)
-    if opa_decision.deny:
-        return opa_decision
-
-    # Check for session-aware rules
-    session_id = input_doc.get("context", {}).get("session_id")
-    if not session_id:
-        return opa_decision
-
-    # Import here to avoid circular import
-    from gateway.db.session import AsyncSessionLocal
-    from gateway.models.session_context import SessionAwareRule, SessionContext, TrustLabel
-    from sqlalchemy import select
-
-    async with AsyncSessionLocal() as db:
-        session_service = get_session_context_service()
-        session_result = await session_service.evaluate_session_rules(
-            db=db,
-            session_id=session_id,
-            tool=input_doc.get("what", {}).get("tool", ""),
-            action=input_doc.get("what", {}).get("action", ""),
-            resource_type=input_doc.get("on_what", {}).get("resource_type", ""),
-        )
-
-        if session_result:
-            session_action, session_reasons = session_result
-            # Session rules can escalate: require_approval overrides allow
-            if session_action == "deny":
-                return PolicyDecision(
-                    decision="denied",
-                    reasons=opa_decision.reasons + session_reasons,
-                    allow=False,
-                    deny=True,
-                    require_approval=False,
-                )
-            elif session_action == "require_approval":
-                if opa_decision.decision == "allowed":
-                    return PolicyDecision(
-                        decision="require_approval",
-                        reasons=opa_decision.reasons + session_reasons,
-                        allow=False,
-                        deny=False,
-                        require_approval=True,
-                    )
-            # "allow" from session rules is redundant since OPA already allowed
-
-    return opa_decision
+async def enforce_session_policy(
+    db: AsyncSession, doc: dict[str, Any], connector: str, base: PolicyDecision
+) -> PolicyDecision:
+    """Apply restrictions to an OPA decision using the same database transaction."""
+    if base.deny:
+        return base
+    restriction = await session_rule(db, doc, connector)
+    if restriction is None:
+        return base
+    action, reason = restriction
+    reasons = base.reasons if base.require_approval else []
+    return PolicyDecision(
+        action, [*reasons, reason], False, action == "denied", action == "require_approval"
+    )

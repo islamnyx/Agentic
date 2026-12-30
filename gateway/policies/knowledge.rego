@@ -51,32 +51,28 @@ deny {
 # resolves the actual ACL from Postgres before calling OPA so this helper reads
 # the resolved grant from input context when available.
 knowledge_access_granted(permission) {
-    input.context.data_labels[_] = "internal"
     input._grants[_] = permission
 }
 
-knowledge_access_granted(permission) {
-    not input.context.data_labels[_] = "internal"
-    input._grants[_] = permission
-}
-
-# ---------------------------------------------------------------------------
 # Knowledge ACL reasons
 # ---------------------------------------------------------------------------
 
-deny_reasons[_] := "knowledge item read not permitted by ACL" {
+deny_reasons[msg] {
+    msg := "knowledge item read not permitted by ACL"
     input.on_what.resource_type = "knowledge_item"
     input.context.data_labels[_] = "internal"
     not knowledge_access_granted("read")
 }
 
-deny_reasons[_] := "knowledge item write not permitted by ACL" {
+deny_reasons[msg] {
+    msg := "knowledge item write not permitted by ACL"
     input.on_what.resource_type = "knowledge_item"
     input.what.action = "write"
     not knowledge_access_granted("write")
 }
 
-approval_reasons[_] := "confidential knowledge access requires approval" {
+approval_reasons[msg] {
+    msg := "confidential knowledge access requires approval"
     input.on_what.resource_type = "knowledge_item"
     input.context.data_labels[_] = "internal"
     knowledge_access_granted("read")

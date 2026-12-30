@@ -10,18 +10,19 @@ Provides:
 * sign_root() - periodically sign the latest root hash with Ed25519
 """
 
+from __future__ import annotations
+
 import hashlib
 import json
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from cryptography.hazmat.primitives.asymmetric import ed25519
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from gateway.core.config import settings
 from gateway.models.audit_entry import AuditEntry
 
 
@@ -41,9 +42,7 @@ class AuditService:
         key_path = os.environ.get("AUDIT_SIGNING_KEY_PATH", "")
         if key_path and os.path.exists(key_path):
             with open(key_path, "rb") as f:
-                self._signing_key = ed25519.Ed25519PrivateKey.from_private_bytes(
-                    f.read()
-                )
+                self._signing_key = ed25519.Ed25519PrivateKey.from_private_bytes(f.read())
             self._verify_key = self._signing_key.public_key()
         else:
             # Dev/test fallback: ephemeral key (not persisted; verification
@@ -52,16 +51,12 @@ class AuditService:
             self._verify_key = self._signing_key.public_key()
 
     async def _next_sequence(self, db: AsyncSession) -> int:
-        result = await db.execute(
-            select(AuditEntry).order_by(AuditEntry.sequence.desc()).limit(1)
-        )
+        result = await db.execute(select(AuditEntry).order_by(AuditEntry.sequence.desc()).limit(1))
         last = result.scalar_one_or_none()
         return (last.sequence + 1) if last else 1
 
     async def _last_hash(self, db: AsyncSession) -> str:
-        result = await db.execute(
-            select(AuditEntry).order_by(AuditEntry.sequence.desc()).limit(1)
-        )
+        result = await db.execute(select(AuditEntry).order_by(AuditEntry.sequence.desc()).limit(1))
         last = result.scalar_one_or_none()
         return last.entry_hash if last else AuditEntry.genesis_hash()
 
@@ -76,9 +71,12 @@ class AuditService:
         details: dict[str, Any] | None = None,
     ) -> AuditEntry:
         """Append a new hash-chained audit entry."""
+        if db.get_bind().dialect.name == "postgresql":
+            # Serialize appends, including the first entry in an empty chain.
+            await db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": 17005001})
         sequence = await self._next_sequence(db)
         prev_hash = await self._last_hash(db)
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         timestamp_str = now.isoformat()
         details_str = json.dumps(details, sort_keys=True) if details else None
 
@@ -115,9 +113,7 @@ class AuditService:
 
         ``first_bad_sequence`` is None when the chain is intact.
         """
-        result = await db.execute(
-            select(AuditEntry).order_by(AuditEntry.sequence.asc())
-        )
+        result = await db.execute(select(AuditEntry).order_by(AuditEntry.sequence.asc()))
         entries = list(result.scalars().all())
 
         expected_prev = AuditEntry.genesis_hash()
@@ -147,11 +143,14 @@ class AuditService:
             expected_prev = entry.entry_hash
         return True, None
 
-    async def export_json(self, db: AsyncSession) -> list[dict[str, Any]]:
-        """Export all audit entries as a list of dicts."""
-        result = await db.execute(
-            select(AuditEntry).order_by(AuditEntry.sequence.asc())
-        )
+    async def export_json(
+        self, db: AsyncSession, agent_id: str | None = None
+    ) -> list[dict[str, Any]]:
+        """Export the full chain for the CLI or a single agent's events for the API."""
+        query = select(AuditEntry).order_by(AuditEntry.sequence.asc())
+        if agent_id is not None:
+            query = query.where(AuditEntry.actor_type == "agent", AuditEntry.actor_id == agent_id)
+        result = await db.execute(query)
         entries = list(result.scalars().all())
         out = []
         for e in entries:
@@ -179,9 +178,7 @@ class AuditService:
 
         Returns the signature (hex) and the signed root hash.
         """
-        result = await db.execute(
-            select(AuditEntry).order_by(AuditEntry.sequence.desc()).limit(1)
-        )
+        result = await db.execute(select(AuditEntry).order_by(AuditEntry.sequence.desc()).limit(1))
         last = result.scalar_one_or_none()
         if not last:
             return {"signed_root": "", "signature": "", "signed_at": ""}
@@ -189,7 +186,7 @@ class AuditService:
         root_hash = last.entry_hash
         signature = self._signing_key.sign(root_hash.encode("utf-8"))
         sig_hex = signature.hex()
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         last.signed_root = root_hash
         last.signed_at = now
         await db.commit()
@@ -203,9 +200,7 @@ class AuditService:
     def verify_signature(self, root_hash: str, signature_hex: str) -> bool:
         """Verify an Ed25519 signature over a root hash."""
         try:
-            self._verify_key.verify(
-                bytes.fromhex(signature_hex), root_hash.encode("utf-8")
-            )
+            self._verify_key.verify(bytes.fromhex(signature_hex), root_hash.encode("utf-8"))
             return True
         except Exception:
             return False
@@ -228,9 +223,7 @@ class AuditService:
         if not signed["signed_root"]:
             return signed
 
-        result = await db.execute(
-            select(AuditEntry).order_by(AuditEntry.sequence.desc()).limit(1)
-        )
+        result = await db.execute(select(AuditEntry).order_by(AuditEntry.sequence.desc()).limit(1))
         last = result.scalar_one_or_none()
         audit_sequence = last.sequence if last else 0
 
@@ -319,7 +312,7 @@ class AnchorService:
         """
         last_seq, prev_anchor_hash = self._load_last()
         anchor_sequence = last_seq + 1
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         timestamp_str = now.isoformat()
         anchor_hash = self._compute_anchor_hash(
             anchor_sequence=anchor_sequence,

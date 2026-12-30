@@ -2,46 +2,21 @@
 
 import json
 import uuid
-from datetime import timedelta
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from gateway.core.config import settings
-from gateway.core.security import create_access_token
-from gateway.db.session import Base, get_db
+from gateway.db.session import get_db
 from gateway.main import app
 from gateway.models.agent import Agent
 from gateway.models.organization import Organization
 from gateway.models.tool import Tool
 from gateway.models.tool_call import ToolCall
 from gateway.models.user import User
-
-
-TEST_DATABASE_URL = "sqlite+aiosqlite:///./test_tools.db"
-
-
-@pytest.fixture
-async def test_db():
-    """Create a test database session."""
-    test_engine = create_async_engine(TEST_DATABASE_URL, echo=False)
-    test_session = sessionmaker(
-        test_engine, class_=AsyncSession, expire_on_commit=False
-    )
-
-    async with test_engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-
-    async with test_session() as session:
-        yield session
-
-    async with test_engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-
-    await test_engine.dispose()
+from tests.helpers import agent_token
 
 
 async def _seed_agent(test_db: AsyncSession):
@@ -74,9 +49,21 @@ async def _seed_agent(test_db: AsyncSession):
 
 async def _seed_tools(test_db: AsyncSession):
     tools = [
-        Tool(name="read_invoices", description="Read invoices", connector_type="native", is_active=True),
-        Tool(name="query_db", description="Query database", connector_type="native", is_active=True),
-        Tool(name="email_customers", description="Email customers", connector_type="smtp", is_active=False),
+        Tool(
+            name="read_invoices",
+            description="Read invoices",
+            connector_type="native",
+            is_active=True,
+        ),
+        Tool(
+            name="query_db", description="Query database", connector_type="native", is_active=True
+        ),
+        Tool(
+            name="email_customers",
+            description="Email customers",
+            connector_type="smtp",
+            is_active=False,
+        ),
     ]
     test_db.add_all(tools)
     await test_db.commit()
@@ -92,10 +79,8 @@ async def test_tool_registry_and_invoke(test_db: AsyncSession):
     # Phase 2 policy engine: run in dry-run so OPA is not required for Phase 1 tests.
     previous_dry_run = settings.POLICY_DRY_RUN
     settings.POLICY_DRY_RUN = True
-    # Phase 2 policy engine: run in dry-run so OPA is not required for Phase 1 tests.
-    previous_dry_run = settings.POLICY_DRY_RUN
-    settings.POLICY_DRY_RUN = True
     try:
+
         async def override_get_db():
             yield test_db
 
@@ -104,10 +89,7 @@ async def test_tool_registry_and_invoke(test_db: AsyncSession):
             agent = await _seed_agent(test_db)
             await _seed_tools(test_db)
 
-            token = create_access_token(
-                data={"sub": agent.id, "agent_id": agent.id},
-                expires_delta=timedelta(minutes=30),
-            )
+            token = await agent_token(test_db, agent)
 
             async with AsyncClient(
                 transport=ASGITransport(app=app), base_url="http://testserver"
@@ -158,9 +140,7 @@ async def test_tool_registry_and_invoke(test_db: AsyncSession):
                 assert resp.status_code == 401
 
             # Verify the tool call was recorded
-            result = await test_db.execute(
-                select(ToolCall).where(ToolCall.agent_id == agent.id)
-            )
+            result = await test_db.execute(select(ToolCall).where(ToolCall.agent_id == agent.id))
             calls = result.scalars().all()
             assert len(calls) == 1
             call = calls[0]

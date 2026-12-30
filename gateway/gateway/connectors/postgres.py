@@ -50,9 +50,7 @@ class PostgresConnector(ConnectorBase):
         if parameters is not None and not isinstance(parameters, (list, tuple)):
             raise ConnectorError("'parameters' must be a list")
 
-    async def _run(
-        self, params: dict[str, Any], secret: str | None = None
-    ) -> dict[str, Any]:
+    async def _run(self, params: dict[str, Any], secret: str | None = None) -> dict[str, Any]:
         if asyncpg is None:
             raise ConnectorError("asyncpg is not installed")
         query = params["query"]

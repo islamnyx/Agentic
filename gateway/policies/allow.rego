@@ -49,19 +49,13 @@ reasons[reason] {
 allow {
     input.who.agent.id != ""
     scope_allowed
-    not critical_without_approval
+    not deny
 }
 
 scope_allowed {
     input.what.tool = input.who.agent.scopes[_]
 }
 
-# Explicit allow: low-risk reads are always permitted when scoped.
-allow {
-    input.who.agent.id != ""
-    input.what.tool = input.who.agent.scopes[_]
-    input.context.risk_level = "low"
-}
 
 # ---------------------------------------------------------------------------
 # Deny rules
@@ -79,7 +73,6 @@ deny {
 # No matching scope for the requested tool.
 deny {
     not scope_allowed
-    not input.context.risk_level = "low"
 }
 
 # Critical risk invocations are always denied unless explicitly allowed above.
@@ -121,34 +114,40 @@ require_approval {
 # Reason messages
 # ---------------------------------------------------------------------------
 
-deny_reasons[_] := "agent identity missing" {
+deny_reasons[msg] {
+    msg := "agent identity missing"
     not input.who.agent.id
 }
 
-deny_reasons[_] := "no matching scope for tool " concat input.what.tool {
+deny_reasons[msg] {
+    msg := sprintf("no matching scope for tool %s", [input.what.tool])
     not scope_allowed
-    not input.context.risk_level = "low"
 }
 
-deny_reasons[_] := "critical risk invocations are denied" {
+deny_reasons[msg] {
+    msg := "critical risk invocations are denied"
     input.context.risk_level = "critical"
 }
 
-deny_reasons[_] := "web-sourced data labels not permitted for write actions" {
+deny_reasons[msg] {
+    msg := "web-sourced data labels not permitted for write actions"
     input.context.data_labels[_] = "web"
     input.what.action = "write"
 }
 
-approval_reasons[_] := "high risk invocation requires approval" {
+approval_reasons[msg] {
+    msg := "high risk invocation requires approval"
     input.context.risk_level = "high"
 }
 
-approval_reasons[_] := "customer-supplied data write requires approval" {
+approval_reasons[msg] {
+    msg := "customer-supplied data write requires approval"
     input.context.data_labels[_] = "customer-supplied"
     input.what.action = "write"
 }
 
-approval_reasons[_] := "cross-organization resource access requires approval" {
+approval_reasons[msg] {
+    msg := "cross-organization resource access requires approval"
     input.on_what.tenant_id != ""
     input.on_what.tenant_id != input.who.org.id
 }

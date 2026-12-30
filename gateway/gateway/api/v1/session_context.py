@@ -1,12 +1,15 @@
 """Session context and trust label routes (Phase 6)."""
 
-from typing import Optional
+import json
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from gateway.api.deps import get_current_agent, get_db
+from gateway.api.deps import get_current_agent, get_db, require_operator
+from gateway.core.audit import AuditService
+from gateway.core.session_context import find_session, new_session
 from gateway.models.agent import Agent
 from gateway.models.session_context import DataLabel, SessionAwareRule, SessionContext, TrustLabel
 from gateway.schemas.session_context import (
@@ -45,7 +48,7 @@ async def create_data_label(
         assigned_by=str(current_agent.id),
     )
     if body.metadata is not None:
-        label.label_metadata = json.dumps(body.metadata) if isinstance(body.metadata, dict) else str(body.metadata)
+        label.label_metadata = json.dumps(body.metadata)
     db.add(label)
     await db.commit()
     await db.refresh(label)
@@ -54,14 +57,18 @@ async def create_data_label(
 
 @router.get("/labels", response_model=list[DataLabelResponse])
 async def list_data_labels(
-    resource_type: Optional[str] = Query(None),
-    resource_id: Optional[str] = Query(None),
-    label: Optional[TrustLabel] = Query(None),
+    resource_type: str | None = Query(None),
+    resource_id: str | None = Query(None),
+    label: TrustLabel | None = Query(None),
     current_agent=Depends(get_current_agent),
     db: AsyncSession = Depends(get_db),
 ):
     """List data labels."""
-    query = select(DataLabel)
+    query = (
+        select(DataLabel)
+        .join(Agent, Agent.id == DataLabel.assigned_by)
+        .where(Agent.organization_id == current_agent.organization_id)
+    )
     if resource_type:
         query = query.where(DataLabel.resource_type == resource_type)
     if resource_id:
@@ -83,22 +90,32 @@ async def list_data_labels(
     status_code=status.HTTP_201_CREATED,
 )
 async def create_session_context(
+    request: Request,
     body: SessionContextCreate,
     current_agent=Depends(get_current_agent),
     db: AsyncSession = Depends(get_db),
 ):
     """Create a new session context with initial trust labels."""
-    import json
+    if body.session_id != request.state.session_id:
+        raise HTTPException(403, "Session does not match agent token")
+    if body.agent_id not in (None, current_agent.id) or body.organization_id not in (
+        None,
+        current_agent.organization_id,
+    ):
+        raise HTTPException(403, "Session owner mismatch")
+    session = await new_session(db, current_agent, body.session_id)
+    return await _apply_update(db, session, body)
 
-    session = SessionContext(
-        session_id=body.session_id,
-        agent_id=body.agent_id,
-        organization_id=body.organization_id,
-        labels=json.dumps([l.value if hasattr(l, 'value') else l for l in body.labels]),
-        current_label=body.current_label.value if hasattr(body.current_label, 'value') else body.current_label,
-        session_metadata=json.dumps(body.metadata) if body.metadata else None,
-    )
-    db.add(session)
+
+async def _apply_update(
+    db: AsyncSession, session: SessionContext, body: SessionContextUpdate
+) -> SessionContext:
+    for label in body.labels:
+        session.add_label(label)
+    if body.current_label:
+        session.add_label(body.current_label)
+    if body.metadata is not None:
+        session.session_metadata = json.dumps(body.metadata)
     await db.commit()
     await db.refresh(session)
     return session
@@ -106,15 +123,15 @@ async def create_session_context(
 
 @router.get("/sessions/{session_id}", response_model=SessionContextResponse)
 async def get_session_context(
+    request: Request,
     session_id: str,
     current_agent=Depends(get_current_agent),
     db: AsyncSession = Depends(get_db),
 ):
     """Get session context."""
-    result = await db.execute(
-        select(SessionContext).where(SessionContext.session_id == session_id)
-    )
-    session = result.scalar_one_or_none()
+    if session_id != request.state.session_id:
+        raise HTTPException(404, "Session context not found")
+    session = await find_session(db, current_agent, session_id)
     if not session:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Session context not found"
@@ -124,78 +141,54 @@ async def get_session_context(
 
 @router.patch("/sessions/{session_id}", response_model=SessionContextResponse)
 async def update_session_context(
+    request: Request,
     session_id: str,
     body: SessionContextUpdate,
     current_agent=Depends(get_current_agent),
     db: AsyncSession = Depends(get_db),
 ):
     """Update session context (add labels, update current_label, etc.)."""
-    import json
-
-    result = await db.execute(
-        select(SessionContext).where(SessionContext.session_id == session_id)
-    )
-    session = result.scalar_one_or_none()
-    if not session:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Session context not found"
-        )
-
-    if body.labels is not None:
-        session.labels = json.dumps(body.labels)
-        # Update current_label to most untrusted
-        trust_order = [TrustLabel.INTERNAL, TrustLabel.CUSTOMER_SUPPLIED, TrustLabel.WEB]
-        for t in trust_order:
-            if t in body.labels:
-                session.current_label = t
-                break
-
-    if body.current_label is not None:
-        session.current_label = body.current_label
-
-    if body.metadata is not None:
-        session.session_metadata = json.dumps(body.metadata)
-
-    await db.commit()
-    await db.refresh(session)
-    return session
-
-
-# ---------------------------------------------------------------------------
-# Session-Aware Rules
-# ---------------------------------------------------------------------------
+    session = await get_session_context(request, session_id, current_agent, db)
+    return await _apply_update(db, session, body)
 
 
 @router.post(
     "/session-rules",
     response_model=SessionAwareRuleResponse,
-    status_code=status.HTTP_201_CREATED,
+    status_code=201,
+    dependencies=[Depends(require_operator)],
 )
 async def create_session_rule(
     body: SessionAwareRuleCreate,
-    current_agent=Depends(get_current_agent),
     db: AsyncSession = Depends(get_db),
-):
-    """Create a session-aware policy rule."""
-    import json
-
+) -> SessionAwareRule:
+    """Install an additional restrictive rule and log the change atomically."""
     rule = SessionAwareRule(
-        name=body.name,
-        description=body.description,
-        condition=json.dumps(body.condition),
-        action=body.action,
-        priority=body.priority,
-        is_active=body.is_active,
+        **body.model_dump(exclude={"condition"}),
+        condition=body.condition.model_dump_json(exclude_none=True),
     )
     db.add(rule)
-    await db.commit()
+    try:
+        await db.flush()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(409, "Session rule already exists") from exc
+    await AuditService().append(
+        db,
+        "session_rule.created",
+        actor_type="operator",
+        resource_type="session_rule",
+        resource_id=rule.id,
+        details=body.model_dump(mode="json"),
+    )
     await db.refresh(rule)
     return rule
 
 
+# Deployment-wide rules are read-only to agents.
 @router.get("/session-rules", response_model=list[SessionAwareRuleResponse])
 async def list_session_rules(
-    is_active: Optional[bool] = Query(None),
+    is_active: bool | None = Query(None),
     current_agent=Depends(get_current_agent),
     db: AsyncSession = Depends(get_db),
 ):

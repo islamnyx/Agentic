@@ -3,15 +3,13 @@
 Hash-chained, tamper-evident audit log with verification and JSON export.
 """
 
-import json
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gateway.api.deps import get_current_agent, get_db
 from gateway.core.audit import AnchorService, AuditService
-from gateway.models.audit_entry import AuditEntry
 from gateway.schemas.approval import ApprovalList  # noqa: F401  (kept for consistency)
 
 router = APIRouter()
@@ -58,8 +56,8 @@ async def export_audit_log(
     current_agent=Depends(get_current_agent),
     db: AsyncSession = Depends(get_db),
 ):
-    """Export the full audit log as JSON."""
-    entries = await _audit_service.export_json(db)
+    """Export the current agent’s events. Use the CLI for the complete chain."""
+    entries = await _audit_service.export_json(db, agent_id=current_agent.id)
     return {"entries": entries, "count": len(entries)}
 
 

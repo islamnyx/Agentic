@@ -1,11 +1,15 @@
 """Organization model."""
 
 import uuid
+from typing import TYPE_CHECKING
 
 import sqlalchemy as sa
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from gateway.db.base import Base
+
+if TYPE_CHECKING:
+    from gateway.models import Agent, Department, KnowledgeItem, Team, User
 
 
 class Organization(Base):

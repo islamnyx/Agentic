@@ -8,7 +8,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from gateway.connectors.base import ConnectorBase, ConnectorError
+from gateway.models.agent import Agent
 
 
 class PlaywrightConnector(ConnectorBase):
@@ -22,7 +25,17 @@ class PlaywrightConnector(ConnectorBase):
 
     connector_type = "playwright"
 
-    def __init__(self, config: dict[str, Any] | None = None) -> None:
+    def __init__(
+        self,
+        config: dict[str, Any] | None = None,
+        *,
+        db: AsyncSession | None = None,
+        agent: Agent | None = None,
+        session_id: str | None = None,
+    ) -> None:
+        self.db = db
+        self.agent = agent
+        self.session_id = session_id
         self.config = config or {}
         self.mcp_server = self.config.get("mcp_server", "playwright")
 
@@ -34,14 +47,17 @@ class PlaywrightConnector(ConnectorBase):
         if arguments is not None and not isinstance(arguments, dict):
             raise ConnectorError("'arguments' must be an object")
 
-    async def _run(
-        self, params: dict[str, Any], secret: str | None = None
-    ) -> dict[str, Any]:
+    async def _run(self, params: dict[str, Any], secret: str | None = None) -> dict[str, Any]:
         from gateway.mcp.proxy import MCPProxy
 
+        if self.db is None or self.agent is None or not self.session_id:
+            raise ConnectorError("Playwright requires an authenticated gateway session")
         proxy = MCPProxy()
         return await proxy.call(
-            server=self.mcp_server,
+            server_name=self.mcp_server,
+            db=self.db,
+            agent=self.agent,
+            bound_session=self.session_id,
             method="tools/call",
             params={
                 "name": params["mcp_tool"],

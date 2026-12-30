@@ -2,13 +2,32 @@
 
 from fastapi import APIRouter
 
-from gateway.api.v1 import agents, approvals, audit, auth, departments, knowledge, mcp, metrics, secrets, session_context, tools
+from gateway.api.v1 import (
+    activity,
+    agents,
+    approvals,
+    audit,
+    auth,
+    console,
+    departments,
+    integrations,
+    knowledge,
+    mcp,
+    metrics,
+    n8n,
+    secrets,
+    session_context,
+    tools,
+)
 
 router = APIRouter()
+router.include_router(n8n.router, tags=["n8n"])
+router.include_router(integrations.router, tags=["integrations"])
+router.include_router(console.router, tags=["console"])
+router.include_router(activity.router, tags=["activity"])
 
 router.include_router(auth.router, prefix="/auth", tags=["auth"])
 router.include_router(agents.router, prefix="/agents", tags=["agents"])
-router.include_router(approvals.router, prefix="", tags=["approvals"])
 router.include_router(audit.router, prefix="", tags=["audit"])
 router.include_router(departments.router, prefix="/departments", tags=["departments"])
 router.include_router(knowledge.router, prefix="/knowledge", tags=["knowledge"])

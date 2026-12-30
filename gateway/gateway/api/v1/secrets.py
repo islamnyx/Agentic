@@ -55,9 +55,7 @@ async def create_secret(
         select(Organization).where(Organization.id == secret_in.organization_id)
     )
     if not result.scalar_one_or_none():
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Organization not found"
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Organization not found")
     if str(current_agent.organization_id) != secret_in.organization_id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -105,9 +103,7 @@ async def get_secret(
     )
     credential = result.scalar_one_or_none()
     if not credential:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Credential not found"
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Credential not found")
     if str(credential.organization_id) != str(current_agent.organization_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -128,9 +124,7 @@ async def delete_secret(
     )
     credential = result.scalar_one_or_none()
     if not credential:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Credential not found"
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Credential not found")
     if str(credential.organization_id) != str(current_agent.organization_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -157,15 +151,11 @@ async def issue_lease(
     token is presented when invoking a connector.
     """
     result = await db.execute(
-        select(ConnectorCredential).where(
-            ConnectorCredential.id == lease_in.credential_id
-        )
+        select(ConnectorCredential).where(ConnectorCredential.id == lease_in.credential_id)
     )
     credential = result.scalar_one_or_none()
     if not credential:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Credential not found"
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Credential not found")
     if str(credential.organization_id) != str(current_agent.organization_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -175,11 +165,12 @@ async def issue_lease(
     broker = CredentialBroker()
     try:
         lease = await broker.issue_lease(
-            current_agent, credential, scope=lease_in.scope,
+            current_agent,
+            credential,
+            scope=lease_in.scope,
             ttl_seconds=lease_in.ttl_seconds,
+            db=db,
         )
     except LeaseError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
-        ) from exc
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     return LeaseResponse(**lease)

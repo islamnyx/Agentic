@@ -61,13 +61,9 @@ class HttpConnector(ConnectorBase):
     def __init__(self, config: dict[str, Any] | None = None) -> None:
         self.config = config or {}
         self.allowlist = set(self.config.get("allowlist", []))
-        self.methods = {
-            m.upper() for m in self.config.get("methods", ["GET", "POST"])
-        }
+        self.methods = {m.upper() for m in self.config.get("methods", ["GET", "POST"])}
         self.timeout = float(self.config.get("default_timeout", 30))
-        self.allowed_ports = set(
-            self.config.get("allowed_ports", [80, 443, 8000, 8080])
-        )
+        self.allowed_ports = set(self.config.get("allowed_ports", [80, 443, 8000, 8080]))
 
     def validate_params(self, params: dict[str, Any]) -> None:
         url = params.get("url")
@@ -98,9 +94,7 @@ class HttpConnector(ConnectorBase):
         if _is_private_ip(host):
             raise ConnectorError(f"Host {host} resolves to a private/reserved IP")
 
-    async def _run(
-        self, params: dict[str, Any], secret: str | None = None
-    ) -> dict[str, Any]:
+    async def _run(self, params: dict[str, Any], secret: str | None = None) -> dict[str, Any]:
         method = str(params.get("method", "GET")).upper()
         url = params["url"]
         headers = dict(params.get("headers", {}))

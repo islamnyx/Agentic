@@ -8,7 +8,7 @@ is detectable by the verify CLI.
 import hashlib
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 
 import sqlalchemy as sa
 from sqlalchemy.orm import Mapped, mapped_column
@@ -39,9 +39,7 @@ class AuditEntry(Base):
 
     # Ed25519 signed roots (periodic)
     signed_root: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
-    signed_at: Mapped[datetime | None] = mapped_column(
-        sa.DateTime(timezone=True), nullable=True
-    )
+    signed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)
 
     @staticmethod
     def compute_hash(

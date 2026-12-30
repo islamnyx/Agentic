@@ -1,89 +1,89 @@
-"""Pydantic schemas for trust labels and session context (Phase 6)."""
+"""Public schemas for trust labels and session context."""
 
+import json
 from datetime import datetime
-from enum import Enum
-from typing import Any, Optional
+from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-
-class TrustLabel(str, Enum):
-    INTERNAL = "internal"
-    CUSTOMER_SUPPLIED = "customer-supplied"
-    WEB = "web"
+from gateway.models.session_context import TrustLabel
 
 
 class DataLabelBase(BaseModel):
-    resource_type: str
-    resource_id: str
+    resource_type: str = Field(min_length=1, max_length=50)
+    resource_id: str = Field(min_length=1, max_length=36)
     label: TrustLabel
 
 
 class DataLabelCreate(DataLabelBase):
-    pass
+    metadata: dict[str, Any] | None = None
 
 
-class DataLabelResponse(DataLabelBase):
+class StoredResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    @field_validator("metadata", "labels", "condition", mode="before", check_fields=False)
+    @classmethod
+    def decode_json(cls, value: Any) -> Any:
+        return json.loads(value) if isinstance(value, str) else value
+
+
+class DataLabelResponse(DataLabelBase, StoredResponse):
     id: UUID
     assigned_by: str
     assigned_at: datetime
-    metadata: Optional[dict[str, Any]] = None
-
-    model_config = ConfigDict(from_attributes=True, use_enum_values=True)
-
-
-class SessionContextBase(BaseModel):
-    session_id: str
-    agent_id: str
-    organization_id: str
-    labels: list[TrustLabel] = Field(default_factory=list)
-    current_label: TrustLabel = TrustLabel.INTERNAL
-    metadata: Optional[dict[str, Any]] = None
-
-
-class SessionContextCreate(SessionContextBase):
-    pass
+    metadata: dict[str, Any] | None = Field(None, validation_alias="label_metadata")
 
 
 class SessionContextUpdate(BaseModel):
-    labels: Optional[list[TrustLabel]] = None
-    current_label: Optional[TrustLabel] = None
-    metadata: Optional[dict[str, Any]] = None
+    labels: list[TrustLabel] = Field(default_factory=list)
+    current_label: TrustLabel | None = None
+    metadata: dict[str, Any] | None = None
 
 
-class SessionContextResponse(SessionContextBase):
+class SessionContextCreate(SessionContextUpdate):
+    session_id: str = Field(min_length=1, max_length=64, pattern=r"^\S+$")
+    agent_id: str | None = None
+    organization_id: str | None = None
+
+
+class SessionContextResponse(StoredResponse):
     id: UUID
+    session_id: str
+    agent_id: str
+    organization_id: str
+    labels: list[TrustLabel]
+    current_label: TrustLabel
+    metadata: dict[str, Any] | None = Field(None, validation_alias="session_metadata")
     created_at: datetime
     updated_at: datetime
 
-    model_config = ConfigDict(from_attributes=True, use_enum_values=True)
+
+class SessionRuleCondition(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    session_label: TrustLabel
+    tool_category: Literal["external", "email", "web", "database"] | None = None
+    action: str | None = None
+    resource_type: str | None = None
 
 
-class SessionAwareRuleBase(BaseModel):
-    name: str
-    description: Optional[str] = None
-    condition: dict[str, Any]
-    action: str = "require_approval"
-    priority: int = 100
+class SessionAwareRuleCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    description: str | None = None
+    condition: SessionRuleCondition
+    action: Literal["deny", "require_approval"] = "require_approval"
+    priority: int = Field(default=100, ge=0, le=10000)
     is_active: bool = True
 
 
-class SessionAwareRuleCreate(SessionAwareRuleBase):
-    pass
-
-
-class SessionAwareRuleUpdate(BaseModel):
-    description: Optional[str] = None
-    condition: Optional[dict[str, Any]] = None
-    action: Optional[str] = None
-    priority: Optional[int] = None
-    is_active: Optional[bool] = None
-
-
-class SessionAwareRuleResponse(SessionAwareRuleBase):
+class SessionAwareRuleResponse(StoredResponse):
     id: UUID
+    name: str
+    description: str | None
+    condition: dict[str, Any]
+    action: str
+    priority: int
+    is_active: bool
     created_at: datetime
     updated_at: datetime
-
-    model_config = ConfigDict(from_attributes=True, use_enum_values=True)

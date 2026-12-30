@@ -1,7 +1,6 @@
 """Pydantic schemas for approvals (Phase 4)."""
 
 from datetime import datetime
-from typing import Optional
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -13,9 +12,11 @@ class ApprovalResponse(BaseModel):
     tool_id: str
     action: str
     parameters_hash: str
+    parameters_json: str
+    delegation_chain: str
     status: str
-    approver_id: Optional[str] = None
-    decided_at: Optional[datetime] = None
+    approver_id: str | None = None
+    decided_at: datetime | None = None
     expires_at: datetime
     created_at: datetime
 
@@ -25,7 +26,7 @@ class ApprovalResponse(BaseModel):
 class ApprovalAction(BaseModel):
     """Approve or deny a pending approval."""
 
-    reason: Optional[str] = None
+    reason: str | None = None
 
 
 class ApprovalList(BaseModel):

@@ -24,7 +24,7 @@
           "required": ["id", "role"],
           "properties": {
             "id": {"type": "string"},
-            "role": {"type": "string"}
+            "role": {"type": ["string", "null"]}
           }
         },
         "org": {
@@ -75,6 +75,7 @@
         "timestamp": {"type": "string", "format": "date-time"},
         "risk_level": {"type": "string", "enum": ["low", "medium", "high", "critical"]},
         "data_labels": {"type": "array", "items": {"type": "string", "enum": ["internal", "customer-supplied", "web"]}},
+        "external_send": {"type": "boolean"},
         "ip": {"type": "string"},
         "user_agent": {"type": "string"}
       }

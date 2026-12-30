@@ -1,16 +1,13 @@
 """Tests for agent registry and identity (Phase 1)."""
 
 import uuid
-from datetime import datetime, timedelta, timezone
-from unittest.mock import patch
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from gateway.core.security import create_access_token, hash_password, verify_password
-from gateway.db.session import Base, AsyncSessionLocal, engine
 from gateway.models.agent import Agent
 from gateway.models.agent_token import AgentToken
 from gateway.models.department import Department
@@ -20,29 +17,6 @@ from gateway.models.knowledge_item import KnowledgeItem
 from gateway.models.organization import Organization
 from gateway.models.team import Team
 from gateway.models.user import User
-
-
-TEST_DATABASE_URL = "sqlite+aiosqlite:///./test_gateway.db"
-
-
-@pytest.fixture
-async def test_db():
-    """Create a test database session."""
-    test_engine = create_async_engine(TEST_DATABASE_URL, echo=False)
-    test_session = sessionmaker(
-        test_engine, class_=AsyncSession, expire_on_commit=False
-    )
-
-    async with test_engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-
-    async with test_session() as session:
-        yield session
-
-    async with test_engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-
-    await test_engine.dispose()
 
 
 @pytest.mark.asyncio
@@ -171,7 +145,7 @@ async def test_agent_revocation(test_db: AsyncSession):
     assert agent.is_revoked is False
 
     # Revoke
-    agent.revoked_at = datetime.now(timezone.utc)
+    agent.revoked_at = datetime.now(UTC)
     await test_db.commit()
 
     assert agent.is_revoked is True
@@ -184,7 +158,7 @@ async def test_token_expiry():
         id=str(uuid.uuid4()),
         agent_id="agent-1",
         token_hash="hash",
-        expires_at=datetime.now(timezone.utc) - timedelta(minutes=1),
+        expires_at=datetime.now(UTC) - timedelta(minutes=1),
     )
     assert token.is_expired is True
 
@@ -192,7 +166,7 @@ async def test_token_expiry():
         id=str(uuid.uuid4()),
         agent_id="agent-1",
         token_hash="hash",
-        expires_at=datetime.now(timezone.utc) + timedelta(minutes=30),
+        expires_at=datetime.now(UTC) + timedelta(minutes=30),
     )
     assert token2.is_expired is False
 
@@ -201,6 +175,7 @@ async def test_token_expiry():
 async def test_api_endpoints():
     """Test API endpoints with TestClient."""
     from fastapi.testclient import TestClient
+
     from gateway.main import app
 
     client = TestClient(app)
@@ -386,7 +361,7 @@ async def test_grant_knowledge_access(test_db: AsyncSession):
 @pytest.mark.asyncio
 async def test_department_and_knowledge_api_endpoints(test_db: AsyncSession):
     """Test department and knowledge API endpoints with AsyncClient + DB override."""
-    from httpx import ASGITransport, AsyncClient
+    from httpx import ASGITransport
 
     from gateway.api.deps import get_db
     from gateway.main import app
@@ -398,6 +373,20 @@ async def test_department_and_knowledge_api_endpoints(test_db: AsyncSession):
     await test_db.commit()
     await test_db.refresh(org)
     org_id = str(org.id)
+    from tests.helpers import agent_token
+
+    admin = User(
+        email="admin@example.com",
+        password_hash=hash_password("test-password"),
+        role="admin",
+        organization_id=org_id,
+    )
+    test_db.add(admin)
+    await test_db.flush()
+    agent = Agent(name="sales", owner_id=admin.id, organization_id=org_id)
+    test_db.add(agent)
+    await test_db.flush()
+    bearer = {"Authorization": "Bearer " + await agent_token(test_db, agent)}
 
     async def override_get_db():
         yield test_db
@@ -407,6 +396,7 @@ async def test_department_and_knowledge_api_endpoints(test_db: AsyncSession):
         async with AsyncClient(
             transport=ASGITransport(app=app), base_url="http://testserver"
         ) as client:
+            client.auth = (admin.email, "test-password")
             # Create department
             response = await client.post(
                 "/v1/departments/",
@@ -434,10 +424,12 @@ async def test_department_and_knowledge_api_endpoints(test_db: AsyncSession):
             item_id = response.json()["id"]
             assert response.json()["title"] == "Pricing Guide"
 
-            # List knowledge items for org
-            response = await client.get(f"/v1/knowledge/organizations/{org_id}")
-            assert response.status_code == 200
-            assert len(response.json()) == 1
+            # Confidential items stay private across all agent read routes.
+            path = f"/v1/knowledge/organizations/{org_id}"
+            response = await client.get(path, auth=None, headers=bearer)
+            assert response.status_code == 200 and response.json() == []
+            item = await client.get(f"/v1/knowledge/{item_id}", auth=None, headers=bearer)
+            assert item.status_code == 404
 
             # Grant knowledge access
             response = await client.post(
@@ -445,11 +437,15 @@ async def test_department_and_knowledge_api_endpoints(test_db: AsyncSession):
                 json={
                     "knowledge_item_id": item_id,
                     "permission": "read",
-                    "granted_by": org_id,  # stand-in user id for the test
+                    "agent_id": agent.id,
                 },
             )
             assert response.status_code == 201
             assert response.json()["permission"] == "read"
+
+            assert response.json()["granted_by"] == admin.id
+            response = await client.get(path, auth=None, headers=bearer)
+            assert response.status_code == 200 and len(response.json()) == 1
 
             # List knowledge access
             response = await client.get(f"/v1/knowledge/{item_id}/access")

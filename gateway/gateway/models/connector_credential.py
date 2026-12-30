@@ -10,11 +10,16 @@ execution; they never receive the raw secret themselves.
 """
 
 import uuid
+from datetime import UTC
+from typing import TYPE_CHECKING
 
 import sqlalchemy as sa
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from gateway.db.base import Base
+
+if TYPE_CHECKING:
+    from gateway.models import Agent, ConnectorCredential, CredentialLease, Organization
 
 
 class ConnectorCredential(Base):
@@ -43,7 +48,8 @@ class ConnectorCredential(Base):
         sa.DateTime(timezone=True), server_default=sa.func.now()
     )
     updated_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime(timezone=True), server_default=sa.func.now(),
+        sa.DateTime(timezone=True),
+        server_default=sa.func.now(),
         onupdate=sa.func.now(),
     )
 
@@ -71,15 +77,11 @@ class CredentialLease(Base):
     scope: Mapped[str] = mapped_column(
         sa.String(100), nullable=False, server_default="execute"
     )  # e.g. "execute", "read", "send"
-    expires_at: Mapped[sa.DateTime] = mapped_column(
-        sa.DateTime(timezone=True), nullable=False
-    )
+    expires_at: Mapped[sa.DateTime] = mapped_column(sa.DateTime(timezone=True), nullable=False)
     revoked_at: Mapped[sa.DateTime | None] = mapped_column(
         sa.DateTime(timezone=True), nullable=True
     )
-    used_at: Mapped[sa.DateTime | None] = mapped_column(
-        sa.DateTime(timezone=True), nullable=True
-    )
+    used_at: Mapped[sa.DateTime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)
     created_at: Mapped[sa.DateTime] = mapped_column(
         sa.DateTime(timezone=True), server_default=sa.func.now()
     )
@@ -91,12 +93,12 @@ class CredentialLease(Base):
 
     @property
     def is_expired(self) -> bool:
-        from datetime import datetime, timezone
+        from datetime import datetime
 
         exp = self.expires_at
         if exp.tzinfo is None:
-            exp = exp.replace(tzinfo=timezone.utc)
-        return exp <= datetime.now(timezone.utc)
+            exp = exp.replace(tzinfo=UTC)
+        return exp <= datetime.now(UTC)
 
     @property
     def is_revoked(self) -> bool:

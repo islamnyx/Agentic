@@ -10,6 +10,11 @@ from gateway.schemas.agent import (
     UserCreate,
     UserResponse,
 )
+from gateway.schemas.approval import (
+    ApprovalAction,
+    ApprovalList,
+    ApprovalResponse,
+)
 from gateway.schemas.department import (
     DepartmentAgentCreate,
     DepartmentAgentResponse,
@@ -27,11 +32,6 @@ from gateway.schemas.knowledge import (
     KnowledgeItemResponse,
     KnowledgeItemUpdate,
 )
-from gateway.schemas.approval import (
-    ApprovalAction,
-    ApprovalList,
-    ApprovalResponse,
-)
 from gateway.schemas.secret import (
     LeaseRequest,
     LeaseResponse,
@@ -42,7 +42,6 @@ from gateway.schemas.secret import (
 from gateway.schemas.session_context import (
     DataLabelCreate,
     DataLabelResponse,
-    SessionAwareRuleCreate,
     SessionAwareRuleResponse,
     SessionContextCreate,
     SessionContextResponse,
@@ -57,6 +56,8 @@ __all__ = [
     "ApprovalAction",
     "ApprovalList",
     "ApprovalResponse",
+    "DataLabelCreate",
+    "DataLabelResponse",
     "DepartmentAgentCreate",
     "DepartmentAgentResponse",
     "DepartmentCreate",
@@ -79,5 +80,10 @@ __all__ = [
     "SessionContextCreate",
     "SessionContextResponse",
     "SessionContextUpdate",
+    "TeamCreate",
+    "TeamResponse",
+    "TokenResponse",
     "TrustLabel",
+    "UserCreate",
+    "UserResponse",
 ]

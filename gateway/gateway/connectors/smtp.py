@@ -35,9 +35,7 @@ class SmtpConnector(ConnectorBase):
             if not params.get(field):
                 raise ConnectorError(f"SMTP connector requires a '{field}' parameter")
 
-    async def _run(
-        self, params: dict[str, Any], secret: str | None = None
-    ) -> dict[str, Any]:
+    async def _run(self, params: dict[str, Any], secret: str | None = None) -> dict[str, Any]:
         def _send() -> dict[str, Any]:
             msg = EmailMessage()
             msg["From"] = params.get("from_email", self.from_email)

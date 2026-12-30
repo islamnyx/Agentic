@@ -6,9 +6,10 @@ receive the raw secret. Leases are JWTs scoped to (agent, credential,
 connector_type, scope) with a TTL, and are tracked in Postgres so they can be
 revoked and audited.
 """
+
 import json
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import jwt
@@ -53,7 +54,7 @@ class CredentialBroker:
         Returns the lease token plus metadata. The raw secret is never
         returned.
         """
-        expires_at = datetime.now(timezone.utc) + timedelta(seconds=ttl_seconds)
+        expires_at = datetime.now(UTC) + timedelta(seconds=ttl_seconds)
         lease = CredentialLease(
             agent_id=agent.id,
             credential_id=credential.id,
@@ -100,7 +101,10 @@ class CredentialBroker:
 
         async with self._session(db) as session:
             result = await session.execute(
-                select(CredentialLease).where(CredentialLease.id == lease_id)
+                select(CredentialLease)
+                .where(CredentialLease.id == lease_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
             )
             lease = result.scalar_one_or_none()
             if not lease:
@@ -109,23 +113,26 @@ class CredentialBroker:
                 raise LeaseError("Lease is expired, revoked, or already used")
             if str(lease.agent_id) != str(agent.id):
                 raise LeaseError("Lease does not belong to this agent")
+            if lease.credential_id != payload.get(
+                "credential_id"
+            ) or lease.connector_type != payload.get("connector_type"):
+                raise LeaseError("Lease credential mismatch")
             if lease.scope != payload.get("scope"):
                 raise LeaseError("Lease scope mismatch")
 
             result = await session.execute(
                 select(ConnectorCredential).where(
-                    ConnectorCredential.id == lease.credential_id
+                    ConnectorCredential.id == lease.credential_id,
+                    ConnectorCredential.organization_id == agent.organization_id,
                 )
             )
             credential = result.scalar_one_or_none()
             if not credential:
                 raise LeaseError("Credential not found")
 
-            secret = self._crypto.decrypt_secret(
-                json.loads(credential.encrypted_envelope)
-            )
+            secret = self._crypto.decrypt_secret(json.loads(credential.encrypted_envelope))
 
-            lease.used_at = datetime.now(timezone.utc)
+            lease.used_at = datetime.now(UTC)
             await session.commit()
 
         return secret
@@ -136,12 +143,15 @@ class CredentialBroker:
         """Revoke a lease belonging to ``agent``."""
         async with self._session(db) as session:
             result = await session.execute(
-                select(CredentialLease).where(CredentialLease.id == lease_id)
+                select(CredentialLease)
+                .where(CredentialLease.id == lease_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
             )
             lease = result.scalar_one_or_none()
             if not lease or str(lease.agent_id) != str(agent.id):
                 return
-            lease.revoked_at = datetime.now(timezone.utc)
+            lease.revoked_at = datetime.now(UTC)
             await session.commit()
 
     # --- JWT helpers ---
@@ -165,9 +175,7 @@ class CredentialBroker:
             "typ": "credential_lease",
             "exp": expires_at,
         }
-        return jwt.encode(
-            to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM
-        )
+        return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
     def _decode_lease_token(self, token: str) -> dict[str, Any]:
         try:

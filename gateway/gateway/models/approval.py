@@ -13,12 +13,16 @@ approval is consumed on execution and cannot be reused).
 import hashlib
 import json
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
 import sqlalchemy as sa
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from gateway.db.base import Base
+
+if TYPE_CHECKING:
+    from gateway.models import Agent, Tool, User
 
 
 class Approval(Base):
@@ -49,9 +53,7 @@ class Approval(Base):
     approver_id: Mapped[str | None] = mapped_column(
         sa.String(36), sa.ForeignKey("users.id"), nullable=True, index=True
     )
-    decided_at: Mapped[datetime | None] = mapped_column(
-        sa.DateTime(timezone=True), nullable=True
-    )
+    decided_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), nullable=True)
     expires_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), nullable=False, index=True
     )
@@ -65,12 +67,12 @@ class Approval(Base):
 
     @property
     def is_expired(self) -> bool:
-        from datetime import datetime, timezone
+        from datetime import datetime
 
         exp = self.expires_at
         if exp.tzinfo is None:
-            exp = exp.replace(tzinfo=timezone.utc)
-        return exp <= datetime.now(timezone.utc)
+            exp = exp.replace(tzinfo=UTC)
+        return exp <= datetime.now(UTC)
 
     @property
     def is_decided(self) -> bool:
@@ -79,10 +81,7 @@ class Approval(Base):
     @property
     def is_usable(self) -> bool:
         """True only if approved, not expired, and not yet consumed."""
-        return (
-            self.status == "approved"
-            and not self.is_expired
-        )
+        return self.status == "approved" and not self.is_expired
 
     @staticmethod
     def hash_parameters(parameters: dict) -> str:

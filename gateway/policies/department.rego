@@ -24,13 +24,15 @@ deny {
 # Department-scoped reasons
 # ---------------------------------------------------------------------------
 
-deny_reasons[_] := "cross-department high-risk call denied" {
+deny_reasons[msg] {
+    msg := "cross-department high-risk call denied"
     input.on_what.tenant_id != ""
     input.on_what.tenant_id != input.who.org.id
     input.context.risk_level = "high"
 }
 
-approval_reasons[_] := "cross-department call requires explicit approval" {
+approval_reasons[msg] {
+    msg := "cross-department call requires explicit approval"
     input.on_what.tenant_id != ""
     input.on_what.tenant_id != input.who.org.id
     not deny

@@ -10,18 +10,15 @@ Covers the human approval flow for tool invocations that require approval:
 """
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
-from sqlalchemy.orm import sessionmaker
 
 from gateway.api.deps import get_db
-from gateway.core.security import create_access_token
-from gateway.db.session import Base
+from gateway.core.security import hash_password
 from gateway.main import app
 from gateway.models.agent import Agent
 from gateway.models.approval import Approval
@@ -29,24 +26,9 @@ from gateway.models.organization import Organization
 from gateway.models.tool import Tool
 from gateway.models.tool_call import ToolCall
 from gateway.models.user import User
+from tests.helpers import agent_token
 
-TEST_DATABASE_URL = "sqlite+aiosqlite:///./test_phase4.db"
-
-
-@pytest.fixture
-async def test_db():
-    test_engine = create_async_engine(TEST_DATABASE_URL, echo=False)
-    test_session = sessionmaker(
-        test_engine, class_=AsyncSession, expire_on_commit=False
-    )
-    async with test_engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-    async with test_session() as session:
-        yield session
-    async with test_engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-    await test_engine.dispose()
-
+OWNER_PASSWORD = "test-password"
 
 # ---------------------------------------------------------------------------
 # helpers
@@ -60,7 +42,7 @@ async def _seed_org_user_agent(test_db, name="finance-agent", scopes="issue_refu
     await test_db.refresh(org)
     user = User(
         email="owner@example.com",
-        password_hash="hash",
+        password_hash=hash_password(OWNER_PASSWORD),
         role="admin",
         organization_id=org.id,
     )
@@ -90,13 +72,6 @@ async def _seed_tool(test_db, name="issue_refunds"):
     await test_db.commit()
     await test_db.refresh(tool)
     return tool
-
-
-def _token(agent):
-    return create_access_token(
-        data={"sub": agent.id, "agent_id": agent.id},
-        expires_delta=timedelta(minutes=30),
-    )
 
 
 class ApprovalDecision:
@@ -129,7 +104,7 @@ async def test_refund_above_threshold_creates_pending_approval(test_db):
                 "gateway.api.v1.tools.evaluate_policy",
                 return_value=ApprovalDecision(require=True),
             ):
-                token = _token(agent)
+                token = await agent_token(test_db, agent)
                 resp = await client.post(
                     "/v1/tools/issue_refunds/invoke",
                     headers={"Authorization": f"Bearer {token}"},
@@ -172,7 +147,7 @@ async def test_changing_amount_invalidates_approval(test_db):
         hash600 = Approval.hash_parameters(params600)
         assert hash500 != hash600
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         approved = Approval(
             agent_id=agent.id,
             tool_id=tool.id,
@@ -194,7 +169,7 @@ async def test_changing_amount_invalidates_approval(test_db):
                 "gateway.api.v1.tools.evaluate_policy",
                 return_value=ApprovalDecision(require=True),
             ):
-                token = _token(agent)
+                token = await agent_token(test_db, agent)
                 # Invoke with amount=600 -> should NOT match the approved amount=500
                 resp = await client.post(
                     "/v1/tools/issue_refunds/invoke",
@@ -240,7 +215,7 @@ async def test_approve_then_invoke_executes(test_db):
                 "gateway.api.v1.tools.evaluate_policy",
                 return_value=ApprovalDecision(require=True),
             ):
-                token = _token(agent)
+                token = await agent_token(test_db, agent)
                 resp = await client.post(
                     "/v1/tools/issue_refunds/invoke",
                     headers={"Authorization": f"Bearer {token}"},
@@ -252,7 +227,7 @@ async def test_approve_then_invoke_executes(test_db):
             # Step 2: approver (admin user, same org) approves
             resp = await client.post(
                 f"/v1/approvals/{approval_id}/approve",
-                headers={"Authorization": f"Bearer {token}"},
+                auth=(user.email, OWNER_PASSWORD),
             )
             assert resp.status_code == 200, resp.text
             assert resp.json()["status"] == "approved"
@@ -293,7 +268,7 @@ async def test_deny_then_invoke_blocked(test_db):
                 "gateway.api.v1.tools.evaluate_policy",
                 return_value=ApprovalDecision(require=True),
             ):
-                token = _token(agent)
+                token = await agent_token(test_db, agent)
                 resp = await client.post(
                     "/v1/tools/issue_refunds/invoke",
                     headers={"Authorization": f"Bearer {token}"},
@@ -304,7 +279,7 @@ async def test_deny_then_invoke_blocked(test_db):
 
             resp = await client.post(
                 f"/v1/approvals/{approval_id}/deny",
-                headers={"Authorization": f"Bearer {token}"},
+                auth=(user.email, OWNER_PASSWORD),
             )
             assert resp.status_code == 200, resp.text
             assert resp.json()["status"] == "denied"
@@ -344,7 +319,7 @@ async def test_pending_queue_lists_approvals(test_db):
                 "gateway.api.v1.tools.evaluate_policy",
                 return_value=ApprovalDecision(require=True),
             ):
-                token = _token(agent)
+                token = await agent_token(test_db, agent)
                 await client.post(
                     "/v1/tools/issue_refunds/invoke",
                     headers={"Authorization": f"Bearer {token}"},
@@ -358,7 +333,7 @@ async def test_pending_queue_lists_approvals(test_db):
 
             resp = await client.get(
                 "/v1/approvals/pending",
-                headers={"Authorization": f"Bearer {token}"},
+                auth=(user.email, OWNER_PASSWORD),
             )
         assert resp.status_code == 200
         items = resp.json()["items"]
@@ -387,7 +362,7 @@ async def test_approval_single_use(test_db):
                 "gateway.api.v1.tools.evaluate_policy",
                 return_value=ApprovalDecision(require=True),
             ):
-                token = _token(agent)
+                token = await agent_token(test_db, agent)
                 # create pending
                 resp = await client.post(
                     "/v1/tools/issue_refunds/invoke",
@@ -400,7 +375,7 @@ async def test_approval_single_use(test_db):
                 # approve
                 resp = await client.post(
                     f"/v1/approvals/{approval_id}/approve",
-                    headers={"Authorization": f"Bearer {token}"},
+                    auth=(user.email, OWNER_PASSWORD),
                 )
                 assert resp.status_code == 200
 

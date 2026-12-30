@@ -8,16 +8,35 @@ The decision (allowed / denied / require_approval) and deny reasons are logged
 to the ToolCall record and returned to the caller.
 """
 
-from gateway.core.session_context import get_session_context_service
-from gateway.models.session_context import TrustLabel
-import json as _json
+import json
+import uuid
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Any
 
+import jwt
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from gateway.api.deps import get_current_agent, get_db, require_operator
+from gateway.connectors import build_connector
+from gateway.connectors.playwright import PlaywrightConnector
+from gateway.core.approvals import require_approval
+from gateway.core.audit import AuditService
+from gateway.core.broker import CredentialBroker
+from gateway.core.config import settings
+from gateway.core.opa import enforce_session_policy, evaluate_policy
+from gateway.core.session_context import prepare_context
+from gateway.mcp.proxy import McpApprovalRequired, McpProxyError
+from gateway.models import Agent, ConnectorCredential, Tool, ToolCall, User
+from gateway.schemas.tool import ToolCreate, ToolInvokeRequest, ToolInvokeResponse, ToolResponse
 
 CONNECTOR_TYPES = {"http", "postgres", "smtp", "playwright"}
 
 router = APIRouter()
 
-MOCK_RESULTS: dict[str, dict[str, Any]] = {
+MOCK_RESULTS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "read_invoices": lambda params: {
         "invoices": [
             {"id": "inv-001", "amount": 1250.00, "status": "paid"},
@@ -71,16 +90,11 @@ async def _build_policy_input(
             owner_role = owner.role
 
     # Resource / tenant context carried on the invocation parameters.
-    resource_type = parameters.get("resource_type")
-    resource_id = parameters.get("resource_id")
+    resource_type = parameters.get("resource_type", "tool")
+    resource_id = parameters.get("resource_id", tool)
     tenant_id = parameters.get("tenant_id") or agent.organization_id
 
-    data_labels = parameters.get("data_labels", ["internal"])
-    if isinstance(data_labels, str):
-        data_labels = [data_labels]
-
     risk_level = parameters.get("risk_level", "medium")
-    session_id = parameters.get("session_id", str(uuid.uuid4()))
 
     return {
         "who": {
@@ -108,17 +122,21 @@ async def _build_policy_input(
             "tenant_id": tenant_id,
         },
         "context": {
-            "session_id": session_id,
             "timestamp": datetime.now(UTC).isoformat(),
             "risk_level": risk_level,
-            "data_labels": data_labels,
         },
     }
 
 
 # --- Tool registry ---
 
-@router.post("/", response_model=ToolResponse, status_code=status.HTTP_201_CREATED)
+
+@router.post(
+    "/",
+    response_model=ToolResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_operator)],
+)
 async def create_tool(
     tool_in: ToolCreate,
     db: AsyncSession = Depends(get_db),
@@ -145,20 +163,24 @@ async def create_tool(
 
 @router.get("/", response_model=list[ToolResponse])
 async def list_tools(
+    current_agent: Agent = Depends(get_current_agent),
     db: AsyncSession = Depends(get_db),
 ):
-    """List all registered tools."""
-    result = await db.execute(select(Tool))
+    """List tools in the authenticated agent’s scopes."""
+    result = await db.execute(select(Tool).where(Tool.name.in_(current_agent.scope_list)))
     return result.scalars().all()
 
 
 @router.get("/{tool_id}", response_model=ToolResponse)
 async def get_tool(
     tool_id: uuid.UUID,
+    current_agent: Agent = Depends(get_current_agent),
     db: AsyncSession = Depends(get_db),
 ):
     """Get a registered tool by ID."""
-    result = await db.execute(select(Tool).where(Tool.id == str(tool_id)))
+    result = await db.execute(
+        select(Tool).where(Tool.id == str(tool_id), Tool.name.in_(current_agent.scope_list))
+    )
     tool = result.scalar_one_or_none()
     if not tool:
         raise HTTPException(
@@ -170,17 +192,17 @@ async def get_tool(
 
 # --- Invoke ---
 
+
 @router.post("/{tool}/invoke", response_model=ToolInvokeResponse)
 async def invoke_tool(
     tool: str,
     invoke: ToolInvokeRequest,
+    request: Request,
     current_agent: Agent = Depends(get_current_agent),
     db: AsyncSession = Depends(get_db),
 ):
     """Invoke a registered tool, governed by the OPA policy engine."""
-    result = await db.execute(
-        select(Tool).where(Tool.name == tool, Tool.is_active.is_(True))
-    )
+    result = await db.execute(select(Tool).where(Tool.name == tool, Tool.is_active.is_(True)))
     db_tool = result.scalar_one_or_none()
     if not db_tool:
         raise HTTPException(
@@ -188,171 +210,67 @@ async def invoke_tool(
             detail="Tool not found or inactive",
         )
 
-    # Propagate trust labels from parameters/session to session context if present
-    try:
-        session_service = get_session_context_service()
-        session_id = invoke.parameters.get("session_id") or policy_input.get("context", {}).get("session_id")
-        if session_id:
-            # Create/get session if we have agent context
-            await session_service.get_or_create_session(
-                db=db,
-                session_id=str(session_id),
-                agent_id=current_agent.id,
-                organization_id=current_agent.organization_id,
-            )
-            # Add labels from parameters
-            data_labels = invoke.parameters.get("data_labels") or policy_input.get("context", {}).get("data_labels")
-            if data_labels:
-                if isinstance(data_labels, str):
-                    data_labels = [data_labels]
-                for lbl in data_labels:
-                    try:
-                        # Normalize enum/string
-                        lbl_str = lbl.value if hasattr(lbl, "value") else str(lbl)
-                        await session_service.add_label_to_session(db, str(session_id), lbl_str)
-                    except Exception:
-                        pass
-    except Exception:
-        pass
-
+    if db_tool.connector_type == "mcp":
+        raise HTTPException(400, "Use the MCP endpoint for registered MCP servers")
     action = invoke.parameters.get("action", "read")
-
-    # Dry-run: decision is logged but never enforced.
+    if not isinstance(action, str) or not 1 <= len(action) <= 50:
+        raise HTTPException(422, "Invalid action")
+    policy_input = await _build_policy_input(current_agent, tool, action, invoke.parameters, db)
+    await prepare_context(
+        db, current_agent, policy_input, db_tool.connector_type, request.state.session_id
+    )
+    parameters_json = json.dumps(invoke.parameters, sort_keys=True)
+    base = await evaluate_policy(policy_input)
+    decision = await enforce_session_policy(db, policy_input, db_tool.connector_type, base)
     if settings.POLICY_DRY_RUN:
-        decision.reasons = ["dry-run: decision not enforced"] + decision.reasons
+        decision.reasons.insert(0, "dry-run: policy simulation")
 
-    if decision.deny:
-        tool_call = ToolCall(
-            id=str(uuid.uuid4()),
-            agent_id=current_agent.id,
-            tool_id=db_tool.id,
-            parameters=parameters_json,
-            result=None,
-            decision="denied",
-            decision_reason="; ".join(decision.reasons) or "denied by policy",
-        )
-        db.add(tool_call)
-        await db.commit()
-        await db.refresh(tool_call)
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "decision": "denied",
-                "reasons": decision.reasons,
-                "tool_call_id": tool_call.id,
-            },
-        )
-
-    if decision.require_approval:
-        parameters_hash = Approval.hash_parameters(invoke.parameters)
-        delegation_chain = json.dumps(
-            {
-                "requesting_agent": {
-                    "id": current_agent.id,
-                    "name": current_agent.name,
-                },
-                "session_id": invoke.parameters.get("session_id"),
-                "organization_id": current_agent.organization_id,
-                "owner_id": current_agent.owner_id,
-            },
-            sort_keys=True,
-        )
-        now = datetime.now(timezone.utc)
-
-        # Look for an existing valid, approved approval for this exact
-        # invocation (same agent, tool, parameter hash).
-        result = await db.execute(
-            select(Approval).where(
-                Approval.agent_id == current_agent.id,
-                Approval.tool_id == db_tool.id,
-                Approval.parameters_hash == parameters_hash,
-                Approval.status == "approved",
-                Approval.expires_at > now,
-            )
-        )
-        existing_approval = result.scalar_one_or_none()
-
-        if existing_approval and existing_approval.is_usable:
-            # Single-use enforcement: consume the approval on execution.
-            existing_approval.status = "used"
-            await db.commit()
-            # Fall through to execution below.
-        else:
-            # No usable approval: check for a pending one, otherwise create one.
-            result = await db.execute(
-                select(Approval).where(
-                    Approval.agent_id == current_agent.id,
-                    Approval.tool_id == db_tool.id,
-                    Approval.parameters_hash == parameters_hash,
-                    Approval.status == "pending",
-                    Approval.expires_at > now,
-                )
-            )
-            pending_approval = result.scalar_one_or_none()
-            if pending_approval:
-                # Already waiting for a human decision.
-                tool_call = ToolCall(
-                    id=str(uuid.uuid4()),
-                    agent_id=current_agent.id,
-                    tool_id=db_tool.id,
-                    parameters=parameters_json,
-                    result=None,
-                    decision="require_approval",
-                    decision_reason="; ".join(decision.reasons) or "requires approval",
-                )
-                db.add(tool_call)
-                await db.commit()
-                await db.refresh(tool_call)
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail={
-                        "decision": "require_approval",
-                        "reasons": decision.reasons,
-                        "tool_call_id": tool_call.id,
-                        "approval_id": pending_approval.id,
-                    },
-                )
-
-            # Create a new pending approval (delegation chain recorded).
-            ttl = settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
-            approval = Approval(
-                agent_id=current_agent.id,
-                tool_id=db_tool.id,
-                action=action,
-                parameters_hash=parameters_hash,
-                parameters_json=parameters_json,
-                delegation_chain=delegation_chain,
-                status="pending",
-                expires_at=now + timedelta(seconds=ttl),
-            )
-            db.add(approval)
-            tool_call = ToolCall(
-                id=str(uuid.uuid4()),
-                agent_id=current_agent.id,
-                tool_id=db_tool.id,
-                parameters=parameters_json,
-                result=None,
-                decision="require_approval",
-                decision_reason="; ".join(decision.reasons) or "requires approval",
-            )
-            db.add(tool_call)
-            await db.commit()
-            await db.refresh(approval)
-            await db.refresh(tool_call)
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail={
-                    "decision": "require_approval",
-                    "reasons": decision.reasons,
-                    "tool_call_id": tool_call.id,
-                    "approval_id": approval.id,
-                },
-            )
+    pending = None
+    if decision.require_approval and not decision.deny:
+        pending = await require_approval(db, current_agent, db_tool.id, policy_input)
+    blocked = decision.deny or pending is not None
+    outcome = decision.decision if blocked else "allowed"
+    reason = "; ".join(decision.reasons) or outcome
+    if not blocked and decision.require_approval:
+        reason = "Owner approved: " + reason
+    tool_call = ToolCall(
+        id=str(uuid.uuid4()),
+        agent_id=current_agent.id,
+        tool_id=db_tool.id,
+        parameters=parameters_json,
+        decision=outcome,
+        decision_reason=reason,
+    )
+    db.add(tool_call)
+    # Persist the decision and any approval consumption before external I/O.
+    await AuditService().append(
+        db,
+        "tool.decision",
+        actor_id=current_agent.id,
+        actor_type="agent",
+        resource_type="tool",
+        resource_id=db_tool.id,
+        details={
+            "tool_call_id": tool_call.id,
+            "tool": tool,
+            "decision": outcome,
+            "reason": reason,
+            "session_id": policy_input["context"]["session_id"],
+            "data_labels": policy_input["context"]["data_labels"],
+        },
+    )
+    if blocked:
+        detail = {"decision": outcome, "reasons": decision.reasons, "tool_call_id": tool_call.id}
+        if pending:
+            detail["approval_id"] = pending.id
+        raise HTTPException(403 if decision.deny else 409, detail)
 
     # Allowed: execute the tool. Native tools return mock results; connector
     # types (http, postgres, smtp, playwright) execute for real using a secret
     # injected via a credential lease -- the agent never sees the secret.
-    if db_tool.connector_type in CONNECTOR_TYPES:
+    if settings.POLICY_DRY_RUN and db_tool.connector_type in CONNECTOR_TYPES:
+        connector_result = {"simulated": True}
+    elif db_tool.connector_type in CONNECTOR_TYPES:
         if not invoke.lease_token:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -367,7 +285,7 @@ async def invoke_tool(
         except Exception as exc:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail=f"Invalid lease token: {exc}",
+                detail="Invalid lease token",
             ) from exc
 
         result = await db.execute(
@@ -402,74 +320,41 @@ async def invoke_tool(
         except Exception as exc:  # LeaseError or validation failure
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"Cannot obtain credential: {exc}",
+                detail="Cannot obtain credential",
             ) from exc
 
         try:
-            tool_config = (
-                json.loads(db_tool.config) if db_tool.config else None
-            )
-            connector = build_connector(db_tool.connector_type, tool_config)
-            connector_result = await connector.execute(
-                invoke.parameters, secret
-            )
+            tool_config = json.loads(db_tool.config) if db_tool.config else None
+            if db_tool.connector_type == "playwright":
+                connector = PlaywrightConnector(
+                    tool_config, db=db, agent=current_agent, session_id=request.state.session_id
+                )
+            else:
+                connector = build_connector(db_tool.connector_type, tool_config)
+            connector_result = await connector.execute(invoke.parameters, secret)
+        except McpApprovalRequired as exc:
+            raise HTTPException(409, exc.detail) from exc
+        except McpProxyError as exc:
+            raise HTTPException(403, "MCP request blocked") from exc
         except Exception as exc:
-            tool_call = ToolCall(
-                id=str(uuid.uuid4()),
-                agent_id=current_agent.id,
-                tool_id=db_tool.id,
-                parameters=parameters_json,
-                result=None,
-                decision="allowed",
-                decision_reason=f"connector execution failed: {exc}",
-            )
-            db.add(tool_call)
+            tool_call.decision_reason = "Connector execution failed"
             await db.commit()
-            await db.refresh(tool_call)
             raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail={"decision": "allowed", "error": str(exc),
-                        "tool_call_id": tool_call.id},
+                502,
+                {
+                    "decision": "allowed",
+                    "error": "Connector execution failed",
+                    "tool_call_id": tool_call.id,
+                },
             ) from exc
+    else:
+        connector_result = _mock_result(tool, invoke.parameters)
 
-        tool_call = ToolCall(
-            id=str(uuid.uuid4()),
-            agent_id=current_agent.id,
-            tool_id=db_tool.id,
-            parameters=parameters_json,
-            result=json.dumps(connector_result),
-            decision="allowed",
-            decision_reason="; ".join(decision.reasons) or "allowed by policy",
-        )
-        db.add(tool_call)
-        await db.commit()
-        await db.refresh(tool_call)
-
-        return ToolInvokeResponse(
-            decision="allowed",
-            reason="; ".join(decision.reasons) or "allowed by policy",
-            result=connector_result,
-            tool_call_id=uuid.UUID(tool_call.id),
-        )
-
-    # Native tools: mock result (Phase 1 behaviour).
-    mock_result = _mock_result(tool, invoke.parameters)
-    tool_call = ToolCall(
-        id=str(uuid.uuid4()),
-        agent_id=current_agent.id,
-        tool_id=db_tool.id,
-        parameters=parameters_json,
-        result=json.dumps(mock_result),
-        decision="allowed",
-        decision_reason="; ".join(decision.reasons) or "allowed by policy",
-    )
-    db.add(tool_call)
+    tool_call.result = json.dumps(connector_result)
     await db.commit()
-    await db.refresh(tool_call)
-
     return ToolInvokeResponse(
         decision="allowed",
-        reason="; ".join(decision.reasons) or "allowed by policy",
-        result=mock_result,
+        reason=reason,
+        result=connector_result,
         tool_call_id=uuid.UUID(tool_call.id),
     )

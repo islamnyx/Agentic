@@ -89,10 +89,10 @@ def _verdict_to_decision(verdict: Any, reasons: list[str] | None = None) -> Poli
     reasons = list(reasons or [])
 
     verdict_str = str(getattr(verdict, "verdict", verdict) or "").lower()
-    if "deny" in verdict_str:
+    if verdict_str not in {"allow", "allowed", "require_approval"}:
         decision = "denied"
         deny, allow, require_approval = True, False, False
-    elif "approv" in verdict_str:
+    elif verdict_str == "require_approval":
         decision = "require_approval"
         deny, allow, require_approval = False, False, True
     else:
@@ -100,7 +100,7 @@ def _verdict_to_decision(verdict: Any, reasons: list[str] | None = None) -> Poli
         deny, allow, require_approval = False, True, False
 
     if not reasons:
-        reasons = [f"agt policy verdict: {verdict_str or 'allowed'}"]
+        reasons = [f"agt policy verdict: {verdict_str or 'unknown'}"]
 
     return PolicyDecision(
         decision=decision,

@@ -25,9 +25,7 @@ class ConnectorBase(ABC):
 
     connector_type: str = "base"
 
-    async def execute(
-        self, params: dict[str, Any], secret: str | None = None
-    ) -> dict[str, Any]:
+    async def execute(self, params: dict[str, Any], secret: str | None = None) -> dict[str, Any]:
         """Execute the connector operation with ``params`` and injected ``secret``."""
         self.validate_params(params)
         return await self._run(params, secret)
@@ -37,9 +35,7 @@ class ConnectorBase(ABC):
         return None
 
     @abstractmethod
-    async def _run(
-        self, params: dict[str, Any], secret: str | None = None
-    ) -> dict[str, Any]:
+    async def _run(self, params: dict[str, Any], secret: str | None = None) -> dict[str, Any]:
         """Run the connector operation."""
 
     @staticmethod
@@ -89,11 +85,7 @@ def is_read_only_select(sql: str) -> bool:
 
 def has_parameter_placeholders(sql: str) -> bool:
     """Return True if ``sql`` uses parameter placeholders ($1, $2, :name, ?)."""
-    return bool(
-        re.search(r"\$[0-9]+", sql)
-        or re.search(r":\w+", sql)
-        or "?" in sql
-    )
+    return bool(re.search(r"\$[0-9]+", sql) or re.search(r":\w+", sql) or "?" in sql)
 
 
 # Connector registry: connector_type -> connector class

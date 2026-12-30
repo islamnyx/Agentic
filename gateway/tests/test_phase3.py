@@ -8,15 +8,13 @@ without ever seeing a secret.
 """
 
 import json
-from datetime import timedelta, timezone
+from datetime import UTC, timedelta
 from unittest.mock import MagicMock, patch
 
 import pytest
 from cryptography.exceptions import InvalidTag
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
-from sqlalchemy.orm import sessionmaker
 
 from gateway.api.deps import get_db
 from gateway.connectors.base import ConnectorError
@@ -29,8 +27,6 @@ from gateway.connectors.postgres import (
 from gateway.connectors.smtp import SmtpConnector
 from gateway.core.broker import CredentialBroker, LeaseError
 from gateway.core.crypto import EnvelopeEncryption
-from gateway.core.security import create_access_token
-from gateway.db.session import Base
 from gateway.main import app
 from gateway.mcp.proxy import redact_pii
 from gateway.models.agent import Agent
@@ -41,24 +37,7 @@ from gateway.models.organization import Organization
 from gateway.models.tool import Tool
 from gateway.models.tool_call import ToolCall
 from gateway.models.user import User
-
-TEST_DATABASE_URL = "sqlite+aiosqlite:///./test_phase3.db"
-
-
-@pytest.fixture
-async def test_db():
-    test_engine = create_async_engine(TEST_DATABASE_URL, echo=False)
-    test_session = sessionmaker(
-        test_engine, class_=AsyncSession, expire_on_commit=False
-    )
-    async with test_engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-    async with test_session() as session:
-        yield session
-    async with test_engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-    await test_engine.dispose()
-
+from tests.helpers import agent_token
 
 # ---------------------------------------------------------------------------
 # helpers
@@ -124,13 +103,6 @@ async def _seed_mcp_tool(test_db, name="playwright", url="http://mcp.example.com
     return tool
 
 
-def _token(agent):
-    return create_access_token(
-        data={"sub": agent.id, "agent_id": agent.id},
-        expires_delta=timedelta(minutes=30),
-    )
-
-
 class MockOpaResponse:
     def __init__(self, result, status_code=200):
         self._result = result
@@ -139,6 +111,7 @@ class MockOpaResponse:
     def raise_for_status(self):
         if self.status_code >= 400:
             from httpx import HTTPStatusError
+
             raise HTTPStatusError("error", request=MagicMock(), response=self)
 
     def json(self):
@@ -205,7 +178,7 @@ async def test_create_secret_stores_encrypted_not_plaintext(test_db):
         ) as client:
             resp = await client.post(
                 "/v1/secrets/",
-                headers={"Authorization": f"Bearer {_token(agent)}"},
+                headers={"Authorization": f"Bearer {await agent_token(test_db, agent)}"},
                 json={
                     "name": "db-password",
                     "connector_type": "postgres",
@@ -222,7 +195,7 @@ async def test_create_secret_stores_encrypted_not_plaintext(test_db):
             # list returns metadata only
             resp = await client.get(
                 "/v1/secrets/",
-                headers={"Authorization": f"Bearer {_token(agent)}"},
+                headers={"Authorization": f"Bearer {await agent_token(test_db, agent)}"},
             )
             assert resp.status_code == 200
             items = resp.json()["items"]
@@ -233,7 +206,7 @@ async def test_create_secret_stores_encrypted_not_plaintext(test_db):
             # get single credential returns metadata only
             resp = await client.get(
                 f"/v1/secrets/{body['id']}",
-                headers={"Authorization": f"Bearer {_token(agent)}"},
+                headers={"Authorization": f"Bearer {await agent_token(test_db, agent)}"},
             )
             assert resp.status_code == 200
             assert "secret" not in resp.json()
@@ -256,7 +229,7 @@ async def test_create_secret_cross_org_denied(test_db):
         ) as client:
             resp = await client.post(
                 "/v1/secrets/",
-                headers={"Authorization": f"Bearer {_token(agent)}"},
+                headers={"Authorization": f"Bearer {await agent_token(test_db, agent)}"},
                 json={
                     "name": "x",
                     "connector_type": "http",
@@ -307,6 +280,7 @@ async def test_broker_lease_scope_mismatch(test_db):
     import jwt
 
     from gateway.core.config import settings
+
     token = jwt.encode(
         {
             "sub": agent.id,
@@ -316,8 +290,7 @@ async def test_broker_lease_scope_mismatch(test_db):
             "scope": "execute",
             "lease_id": lease["lease_id"],
             "typ": "credential_lease",
-            "exp": __import__("datetime").datetime.now(timezone.utc)
-            + timedelta(minutes=30),
+            "exp": __import__("datetime").datetime.now(UTC) + timedelta(minutes=30),
         },
         settings.SECRET_KEY,
         algorithm=settings.ALGORITHM,
@@ -381,9 +354,7 @@ async def test_http_connector_invalid_scheme_blocked():
 async def test_postgres_connector_read_only_enforced():
     conn = PostgresConnector({"host": "db", "dbname": "gateway"})
     with pytest.raises(ConnectorError):
-        conn.validate_params(
-            {"query": "UPDATE accounts SET balance = 0", "parameters": []}
-        )
+        conn.validate_params({"query": "UPDATE accounts SET balance = 0", "parameters": []})
     with pytest.raises(ConnectorError):
         conn.validate_params(
             {"query": "SELECT * FROM accounts; DROP TABLE accounts", "parameters": []}
@@ -396,13 +367,9 @@ async def test_postgres_connector_read_only_enforced():
 async def test_postgres_connector_parameterized_required():
     conn = PostgresConnector()
     with pytest.raises(ConnectorError):
-        conn.validate_params(
-            {"query": "SELECT * FROM accounts WHERE id = 1", "parameters": []}
-        )
+        conn.validate_params({"query": "SELECT * FROM accounts WHERE id = 1", "parameters": []})
     # parameterized SELECT passes validation
-    conn.validate_params(
-        {"query": "SELECT * FROM accounts WHERE id = $1", "parameters": [1]}
-    )
+    conn.validate_params({"query": "SELECT * FROM accounts WHERE id = $1", "parameters": [1]})
 
 
 def test_is_read_only_select():
@@ -430,9 +397,7 @@ async def test_smtp_connector_validation():
     conn = SmtpConnector({"host": "smtp.example.com", "port": 587})
     with pytest.raises(ConnectorError):
         conn.validate_params({})
-    conn.validate_params(
-        {"to": "a@example.com", "subject": "hi", "body": "text"}
-    )
+    conn.validate_params({"to": "a@example.com", "subject": "hi", "body": "text"})
 
 
 # ---------------------------------------------------------------------------
@@ -509,20 +474,20 @@ async def test_invoke_connector_executes_without_revealing_secret(test_db):
 
     app.dependency_overrides[get_db] = lambda: test_db
     try:
-        with patch(
-            "gateway.api.v1.tools.evaluate_policy", return_value=allowed
-        ), patch(
-            "gateway.api.v1.tools.CredentialBroker.get_secret",
-            return_value="injected-secret",
-        ), patch(
-            "gateway.api.v1.tools.build_connector", return_value=FakeConnector()
+        with (
+            patch("gateway.api.v1.tools.evaluate_policy", return_value=allowed),
+            patch(
+                "gateway.api.v1.tools.CredentialBroker.get_secret",
+                return_value="injected-secret",
+            ),
+            patch("gateway.api.v1.tools.build_connector", return_value=FakeConnector()),
         ):
             async with AsyncClient(
                 transport=ASGITransport(app=app), base_url="http://testserver"
             ) as client:
                 resp = await client.post(
                     f"/v1/tools/{tool.name}/invoke",
-                    headers={"Authorization": f"Bearer {_token(agent)}"},
+                    headers={"Authorization": f"Bearer {await agent_token(test_db, agent)}"},
                     json={
                         "parameters": {"url": "https://api.example.com/invoices"},
                         "lease_token": lease["lease_token"],
@@ -534,9 +499,7 @@ async def test_invoke_connector_executes_without_revealing_secret(test_db):
         assert body["result"] == {"status": 200, "body": {"fetched": True}}
 
         # audit recorded the call
-        result = await test_db.execute(
-            select(ToolCall).where(ToolCall.agent_id == agent.id)
-        )
+        result = await test_db.execute(select(ToolCall).where(ToolCall.agent_id == agent.id))
         call = result.scalars().first()
         assert call is not None
         assert call.decision == "allowed"
@@ -564,15 +527,13 @@ async def test_invoke_connector_without_lease_denied(test_db):
     allowed.reasons = ["ok"]
     app.dependency_overrides[get_db] = lambda: test_db
     try:
-        with patch(
-            "gateway.api.v1.tools.evaluate_policy", return_value=allowed
-        ):
+        with patch("gateway.api.v1.tools.evaluate_policy", return_value=allowed):
             async with AsyncClient(
                 transport=ASGITransport(app=app), base_url="http://testserver"
             ) as client:
                 resp = await client.post(
                     f"/v1/tools/{tool.name}/invoke",
-                    headers={"Authorization": f"Bearer {_token(agent)}"},
+                    headers={"Authorization": f"Bearer {await agent_token(test_db, agent)}"},
                     json={"parameters": {"url": "https://api.example.com/x"}},
                 )
         assert resp.status_code == 400
@@ -594,9 +555,7 @@ async def _seed_dept_team_assignment(test_db, org_id, agent_id):
     await test_db.commit()
     await test_db.refresh(dept)
 
-    team = Team(
-        name="Payments", department_id=dept.id, organization_id=org_id
-    )
+    team = Team(name="Payments", department_id=dept.id, organization_id=org_id)
     test_db.add(team)
     await test_db.commit()
     await test_db.refresh(team)
@@ -626,7 +585,7 @@ async def test_ingest_knowledge_with_acl_tags(test_db):
         ) as client:
             resp = await client.post(
                 "/v1/knowledge/ingest",
-                headers={"Authorization": f"Bearer {_token(agent)}"},
+                headers={"Authorization": f"Bearer {await agent_token(test_db, agent)}"},
                 json={
                     "title": "Pricing Guide",
                     "content": "Enterprise pricing details",
@@ -666,7 +625,7 @@ async def test_ingest_knowledge_cross_org_denied(test_db):
         ) as client:
             resp = await client.post(
                 "/v1/knowledge/ingest",
-                headers={"Authorization": f"Bearer {_token(agent)}"},
+                headers={"Authorization": f"Bearer {await agent_token(test_db, agent)}"},
                 json={
                     "title": "X",
                     "organization_id": str(org2.id),
@@ -713,7 +672,7 @@ async def test_query_knowledge_acl_enforcement(test_db):
             # agent sees public + payroll (direct grant) + budget (dept grant), not hidden
             resp = await client.get(
                 "/v1/knowledge/query",
-                headers={"Authorization": f"Bearer {_token(agent)}"},
+                headers={"Authorization": f"Bearer {await agent_token(test_db, agent)}"},
             )
             assert resp.status_code == 200
             titles = {i["title"] for i in resp.json()}
@@ -725,7 +684,7 @@ async def test_query_knowledge_acl_enforcement(test_db):
             # agent2 (no grants) sees only public handbook
             resp = await client.get(
                 "/v1/knowledge/query",
-                headers={"Authorization": f"Bearer {_token(agent2)}"},
+                headers={"Authorization": f"Bearer {await agent_token(test_db, agent2)}"},
             )
             assert resp.status_code == 200
             titles2 = {i["title"] for i in resp.json()}

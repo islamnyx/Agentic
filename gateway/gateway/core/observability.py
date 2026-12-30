@@ -13,11 +13,10 @@ starts and the helpers return no-op objects.
 from __future__ import annotations
 
 import os
-from typing import Optional
 
 from opentelemetry import metrics, trace
-from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
 from opentelemetry.sdk.resources import Resource
@@ -34,8 +33,8 @@ except Exception:  # pragma: no cover - only when otel not installed
     FastAPIInstrumentor = None  # type: ignore[assignment]
 
 
-_tracer: Optional[trace.Tracer] = None
-_meter: Optional[metrics.Meter] = None
+_tracer: trace.Tracer | None = None
+_meter: metrics.Meter | None = None
 _request_counter = None
 _cost_counter = None
 
@@ -92,11 +91,11 @@ def setup_observability(app) -> None:
         FastAPIInstrumentor().instrument_app(app)
 
 
-def get_tracer() -> Optional[trace.Tracer]:
+def get_tracer() -> trace.Tracer | None:
     return _tracer
 
 
-def get_meter() -> Optional[metrics.Meter]:
+def get_meter() -> metrics.Meter | None:
     return _meter
 
 
@@ -133,7 +132,7 @@ def record_agent_cost(
     )
 
 
-def start_span(name: str, attributes: Optional[dict] = None):
+def start_span(name: str, attributes: dict | None = None):
     """Start a trace span (context manager). Returns a no-op span if tracing
     is not configured."""
     if _tracer is None:

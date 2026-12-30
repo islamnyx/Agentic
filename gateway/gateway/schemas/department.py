@@ -1,7 +1,6 @@
 """Pydantic schemas for departments and teams."""
 
 from datetime import datetime
-from typing import Optional
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -11,19 +10,19 @@ from pydantic import BaseModel, ConfigDict
 class DepartmentCreate(BaseModel):
     name: str
     organization_id: str
-    manager_agent_id: Optional[str] = None
+    manager_agent_id: str | None = None
 
 
 class DepartmentUpdate(BaseModel):
-    name: Optional[str] = None
-    manager_agent_id: Optional[str] = None
+    name: str | None = None
+    manager_agent_id: str | None = None
 
 
 class DepartmentResponse(BaseModel):
     id: UUID
     name: str
     organization_id: UUID
-    manager_agent_id: Optional[UUID]
+    manager_agent_id: UUID | None
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
@@ -49,16 +48,16 @@ class TeamResponse(BaseModel):
 # Department agent assignment schemas
 class DepartmentAgentCreate(BaseModel):
     agent_id: str
-    department_id: Optional[str] = None
-    team_id: Optional[str] = None
+    department_id: str | None = None
+    team_id: str | None = None
     role: str = "specialist"
 
 
 class DepartmentAgentResponse(BaseModel):
     id: UUID
     agent_id: UUID
-    department_id: Optional[UUID]
-    team_id: Optional[UUID]
+    department_id: UUID | None
+    team_id: UUID | None
     role: str
     created_at: datetime
 
