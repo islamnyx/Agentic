@@ -1,31 +1,35 @@
-# Agentic
+![Agentic](Brand%20Identity/v2/logos/agentic-ink.svg)
 
 [![CI](https://github.com/islamnyx/Agentic/actions/workflows/ci.yml/badge.svg)](https://github.com/islamnyx/Agentic/actions/workflows/ci.yml)
 
-**The independent Agent Control Plane — one unified platform to integrate, organize, govern, and monitor AI agents across every provider, framework, and department.**
+# Agentic
 
-You don't need to replace your existing agents. Connect agents built with OpenAI, Claude, Gemini, n8n, MCP, or custom code to Agentic, organize them into departments, connect them to your business systems, and control what they can access, what they can do, and which actions require a human's approval — from one centralized environment.
+**Your agents. Your rules.**
+
+The independent Agent Control Plane — one unified platform to connect, organize, govern, and monitor AI agents across every provider and framework. You don't need to replace OpenAI, Claude, Gemini, n8n, MCP, or custom-built agents. Agentic gives you one place to control what they can access, what they can do, and which actions require a human's approval — from a single centralized environment.
+
+> Keep the final say. Set limits for AI agents and choose which actions need your approval.
 
 ---
 
-## Table of Contents
+## Table of contents
 
 - [The problem](#the-problem)
 - [The solution](#the-solution)
 - [How it works](#how-it-works)
 - [Key capabilities](#key-capabilities)
 - [Architecture](#architecture)
-- [Repository structure](#repository-structure)
+- [Tech stack](#tech-stack)
 - [Quickstart](#quickstart)
 - [Local development](#local-development)
 - [Using the gateway](#using-the-gateway)
 - [Core API](#core-api)
-- [Tech stack](#tech-stack)
 - [Project status](#project-status)
 - [Security principles](#security-principles)
 - [Documentation](#documentation)
 - [Testing](#testing)
 - [Contributing](#contributing)
+- [License](#license)
 
 ---
 
@@ -35,20 +39,28 @@ Businesses increasingly see the potential of AI agents to automate tasks and imp
 
 The result: experimentation with individual agents, instead of adoption as an integrated part of daily operations — and once agents can read data and take actions, nobody can answer *what can this agent touch, what did it actually do, and who is accountable if it goes wrong?*
 
-Our initial target market is **medium-sized businesses in Algeria** (distribution & wholesale, manufacturing, financial & accounting services, customer service, technology companies), and the stakeholders are business owners, executives, department managers, CTOs, IT directors, and the employees responsible for operations and digital transformation.
+Our initial target market is **medium-sized businesses in Algeria** (distribution & wholesale, manufacturing, financial & accounting services, customer service, technology companies). Stakeholders include business owners, executives, department managers, CTOs, IT directors, and the employees responsible for operations and digital transformation.
 
-> Full statement: [planning/Problem.md](planning/Problem.md) · Strategy: [planning/Index.md](planning/Index.md)
+> Full statement: [planning/Problem.md](planning/Problem.md) · Strategy map: [planning/Index.md](planning/Index.md)
+
+---
 
 ## The solution
 
-Agentic is a unified platform that helps businesses integrate, organize, and manage AI agents across their different departments and business operations:
+**Agentic** — the independent Agent Control Plane.
+
+Agentic is a unified platform that helps businesses integrate, organize, and manage AI agents across their departments and business operations:
 
 - Connect agents built using **different providers and frameworks** (OpenAI, Claude, Gemini, n8n, MCP, custom-built) — no rip-and-replace.
 - Organize agents by **department**, with identities, responsibilities, and access permissions.
 - Connect agents to **existing business systems** — CRM, ERP, databases, email, internal APIs.
 - Monitor activities and performance centrally, under **company-wide access management, security policies, human approvals, and activity monitoring**.
 
-The expected outcome: less repetitive manual work, AI adoption across departments, simpler system integration, better coordination and visibility, less dependence on disconnected tools, and better control, security, and accountability — so businesses can scale their use of AI agents as their needs evolve.
+Security is enforced outside the language model — never rely on an agent's prompt for access control. The control plane intercepts and authorizes sensitive tool calls before they reach business systems, no matter which framework built the agent.
+
+> Vision: [planning/company/vision.md](planning/company/vision.md) · Positioning: independent operating and control layer for agents built anywhere.
+
+---
 
 ## How it works
 
@@ -59,6 +71,8 @@ The expected outcome: less repetitive manual work, AI adoption across department
 5. **Govern every sensitive action** — the security layer evaluates actions against organizational policies and pauses for human approval when required.
 
 Per-request, the gateway authenticates the agent, builds a delegation chain (human → agent → session), evaluates policy with OPA (`allow` / `deny` / `require_approval`), brokers short-lived credentials (agents never see real secrets), executes via connectors, and records everything in a hash-chained, tamper-evident audit log. Details: [technical/request-flow.md](technical/request-flow.md).
+
+---
 
 ## Key capabilities
 
@@ -71,6 +85,10 @@ Per-request, the gateway authenticates the agent, builds a delegation chain (hum
 | 5 | Independent security & governance | Central identities, permissions, policies, and human approvals across frameworks |
 | 6 | Unified monitoring & accountability | One audit trail: completed tasks, pending approvals, failures, security events |
 | 7 | Flexible deployment | Cloud, customer-controlled infrastructure, or private deployment (Docker Compose from day one) |
+
+Source: [planning/product/capabilities.md](planning/product/capabilities.md)
+
+---
 
 ## Architecture
 
@@ -112,33 +130,36 @@ flowchart LR
 
 Full technical plan: [technical/Index.md](technical/Index.md) · Data model: [technical/data-model.md](technical/data-model.md) · Stack: [technical/stack.md](technical/stack.md)
 
+---
+
 ## Repository structure
 
 ```
 Agentic/
-├── README.md                  # this file
-├── CONTRIBUTING.md            # coding standards & conventions
-├── docker-compose.yml         # postgres + opa + gateway (one-command stack)
-├── console/                   # owner Control Center (Next.js / TypeScript)
-├── gateway/                   # the Agentic gateway service (Python / FastAPI)
+├── README.md                      # this file
+├── docker-compose.yml             # postgres + opa + gateway (one-command stack)
+├── console/                       # owner Control Center (Next.js / TypeScript)
+├── gateway/                       # the Agentic gateway service (Python / FastAPI)
 │   ├── gateway/
-│   │   ├── api/v1/            # REST API: agents, tools, departments, approvals,
-│   │   │                      # audit, knowledge, metrics, secrets, MCP, auth
-│   │   ├── connectors/        # HTTP, PostgreSQL, SMTP, Playwright MCP
-│   │   ├── core/              # policy (OPA), credential broker, audit, security
-│   │   ├── mcp/               # MCP proxy
-│   │   └── models/            # SQLAlchemy models (agents, departments, audit, …)
-│   ├── alembic/               # database migrations
-│   ├── policies/              # OPA Rego policies (allow, department, knowledge)
-│   ├── schemas/               # policy-input JSON schema (gateway ⇄ OPA contract)
-│   └── tests/                 # pytest suite (test_phase1 … test_phase6, smoke, tools)
-├── scripts/
-│   └── attack_demo.py         # demo: a compromised agent attacks, policy blocks it
-├── adr/                       # architecture decision records
-├── planning/                  # company & product strategy (problem, market, GTM, MVP)
-├── technical/                 # technical plan (architecture, phases, security, todo)
-└── .github/workflows/ci.yml   # CI: pytest against PostgreSQL
+│   │   ├── api/v1/                # REST API: agents, tools, departments, approvals,
+│   │   │                          # audit, knowledge, metrics, secrets, MCP, auth
+│   │   ├── connectors/            # HTTP, PostgreSQL, SMTP, Playwright MCP
+│   │   ├── core/                  # policy (OPA), credential broker, audit, security
+│   │   ├── mcp/                   # MCP proxy
+│   │   └── models/                # SQLAlchemy models (agents, departments, audit, …)
+│   ├── alembic/                   # database migrations
+│   ├── policies/                  # OPA Rego policies (allow, department, knowledge)
+│   ├── schemas/                   # policy-input JSON schema (gateway ⇄ OPA contract)
+│   └── tests/                     # pytest suite (test_phase1 … test_phase7, smoke, tools)
+├── sdk/                           # client SDKs (Python)
+├── adr/                           # architecture decision records
+├── planning/                      # company & product strategy (problem, vision, GTM, MVP)
+├── technical/                     # technical plan (architecture, phases, security, todo)
+├── Brand Identity/                # brand kit, voice guide, logos, design tokens
+└── .github/workflows/ci.yml       # CI: pytest against PostgreSQL
 ```
+
+---
 
 ## Quickstart
 
@@ -159,9 +180,9 @@ Compose starts four services and runs database migrations automatically.
 | PostgreSQL 16 | `localhost:5432` | db/user/password: `gateway` (dev defaults) |
 | OPA policy engine | <http://localhost:8181> | `openpolicyagent/opa:0.68.0` |
 
-Open the [Control Center](http://localhost:3000) and choose **Explore demo workspace** to try the controls with sample data. For live access, [create an organization and its first owner](#local-setup-and-authentication), then sign in with that owner's email and password. See the [console guide](technical/phases/phase-7.md) for details.
+Open the [Control Center](http://localhost:3000) and choose **Explore demo workspace** to try the controls with sample data. For live access, create an organization and its first owner, then sign in with that owner's email and password. See the [console guide](technical/phases/phase-7.md) for details.
 
-Check gateway health with the following command.
+Check gateway health:
 
 ```bash
 curl http://localhost:8000/health
@@ -175,6 +196,8 @@ curl http://localhost:8000/health
 Open [Integrations in demo mode](http://localhost:3000/#demo-integrations) and choose **Connect n8n → Connect sample account**. With a live owner login, enter your n8n workspace address and API key, choose **Find my workflows**, then select workflows and save. Agentic lists the workflows your key can see. No exports or code are required. Review the saved selection in **My connections** or **Agents**. Workflows continue to run in n8n. Only actions routed through Agentic receive gateway enforcement.
 
 Set a stable private gateway `SECRET_KEY` before connecting live accounts. For self-hosted networking, API permissions and manual n8n, Python or REST check-ins, see the [setup guide](technical/phases/integration-hub.md) and [Python SDK](sdk/python/README.md).
+
+---
 
 ## Local development
 
@@ -205,6 +228,8 @@ npm run dev
 ```
 
 The console uses `http://127.0.0.1:8000` for the gateway by default. Set `GATEWAY_URL` on the Next.js server to change it.
+
+---
 
 ## Using the gateway
 
@@ -240,6 +265,8 @@ python scripts/attack_demo.py <gateway_url> <agent_token>
 # e.g. python scripts/attack_demo.py http://localhost:8000 <agent-token>
 ```
 
+---
+
 ## Core API
 
 Base path: `/v1` (interactive docs: `/docs`). Health check: `GET /health`.
@@ -260,6 +287,8 @@ Base path: `/v1` (interactive docs: `/docs`). Health check: `GET /health`.
 
 See [technical/request-flow.md](technical/request-flow.md) for the end-to-end request lifecycle.
 
+---
+
 ## Tech stack
 
 | Component | Choice |
@@ -271,6 +300,8 @@ See [technical/request-flow.md](technical/request-flow.md) for the end-to-end re
 | Observability | OpenTelemetry (traces, metrics, costs) |
 | Deployment | Docker Compose — self-hostable from day one |
 | Control Center | Next.js, React, TypeScript and Tailwind CSS |
+
+---
 
 ## Project status
 
@@ -290,6 +321,8 @@ Implementation follows [technical/phases/index.md](technical/phases/index.md):
 
 Agent Studio (visual agent builder) and a bespoke orchestration engine are intentionally **deferred post-MVP** — Agentic governs agents built anywhere; it doesn't need to be where they're built. MVP acceptance criteria: [technical/mvp-criteria.md](technical/mvp-criteria.md).
 
+---
+
 ## Security principles
 
 - **Enforce outside the model.** The LLM proposes; the gateway decides. Never rely on a prompt for access control.
@@ -301,22 +334,29 @@ Agent Studio (visual agent builder) and a bespoke orchestration engine are inten
 
 Threat model & mitigations: [technical/security-engine.md](technical/security-engine.md) · Ground rules: [technical/ground-rules.md](technical/ground-rules.md) · Architecture decisions: [adr/](adr/)
 
+---
+
 ## Documentation
 
 | Document | Contents |
 |----------|----------|
 | [planning/Index.md](planning/Index.md) | Company & product strategy map |
 | [planning/Problem.md](planning/Problem.md) | Problem Statement & Proposed Solution (Q1–Q6) |
+| [planning/company/vision.md](planning/company/vision.md) | Vision, mission, positioning |
 | [planning/product/capabilities.md](planning/product/capabilities.md) | Differentiators & expected outcome |
+| [planning/market/target-market.md](planning/market/target-market.md) | Initial target market & stakeholders |
 | [planning/product/mvp.md](planning/product/mvp.md) | MVP scope |
 | [technical/Index.md](technical/Index.md) | Technical plan & Q4 traceability |
 | [technical/architecture/](technical/architecture/) | Control plane, execution layer, modules |
 | [technical/phases/](technical/phases/) | Implementation phases 0–8 |
 | [technical/todo.md](technical/todo.md) | MVP task checklist |
 | [technical/mvp-criteria.md](technical/mvp-criteria.md) | Acceptance criteria |
+| [Brand Identity/voice.md](Brand Identity/voice.md) | Brand voice and sample copy |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Coding standards, testing, git conventions |
 
 **Audience guide:** reviewers/evaluators → `planning/Problem.md`; developers → `technical/Index.md` + this README; security reviewers → `technical/security-engine.md` + `adr/`.
+
+---
 
 ## Testing
 
@@ -331,6 +371,8 @@ ruff check gateway tests
 
 CI runs Python 3.12 with an 80% coverage threshold, applies migrations to PostgreSQL 16, and starts OPA 0.68. Most tests use isolated in-memory SQLite databases. The live invoice test runs when `GATEWAY_TEST_POSTGRES_URL` points at a fresh, migrated, disposable database and OPA is running. It creates test accounts and tools. Never point it at customer data. The Rego tests also run directly in the pinned OPA image.
 
+---
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the full standards. In short:
@@ -339,6 +381,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full standards. In short:
 - Every feature needs tests (`gateway/tests/test_<module>.py`); every schema change needs an Alembic migration.
 - Secrets never logged or committed; default-deny; tenant ID in every query.
 - Conventional commits (`feat:`, `fix:`, `docs:`, `chore:`, `refactor:`); PR review required; ADR for architectural decisions.
+
+---
 
 ## License
 

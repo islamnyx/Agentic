@@ -1,0 +1,52 @@
+<!doctype html><html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agentic · Brand Identity</title><link rel="stylesheet" href="tokens.css">
+<style>
+body{width:min(90%,1500px);margin:auto}
+header,nav,footer,.row,figcaption{display:flex;align-items:center;justify-content:space-between;gap:20px}
+header,footer{padding:26px 0}nav{gap:2.3vw;font-size:15px}nav a,footer a{text-decoration:none}
+.cover{border:var(--rule);width:100%}
+section,.intro{padding:clamp(42px,6vw,94px) 0;border-bottom:var(--rule)}
+.intro,.cols{display:grid;grid-template-columns:1fr 1fr;gap:5vw;align-items:center}
+h1{font-size:clamp(40px,5vw,83px)}.intro p{font-size:clamp(18px,1.45vw,24px)}
+h2{margin:13px 0 36px}h3{margin-bottom:12px}p+p{margin:12px 0}section p a{color:var(--ice)}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:24px 0}
+.sample{display:flex;align-items:center;justify-content:center;aspect-ratio:2.55;background:var(--deep)}
+.sample:nth-child(odd){background:var(--light)}.sample img{width:65%}.sample.small{aspect-ratio:4.7}.sample.small img{width:19%}
+.swatches{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin:20px 0 36px}
+.swatches div{aspect-ratio:1.35;display:flex;flex-direction:column;justify-content:space-between;padding:1.1vw;background:var(--c);color:var(--night);border:var(--rule);font-size:clamp(16px,1.4vw,24px);font-weight:700}
+.swatches code{font:14px var(--mono)}.swatches div:nth-child(-n+2){color:white}
+.type{font-size:clamp(50px,8vw,126px);font-weight:800;line-height:1;letter-spacing:-.055em}
+.photos{display:grid;grid-template-columns:1.78fr 1fr;gap:18px}
+figcaption{margin-top:12px;color:var(--mist);font-size:15px;flex-wrap:wrap}
+.voice>div{border-top:var(--rule);padding:20px 0;display:grid;grid-template-columns:32% 1fr}
+.voice p{color:white;font-size:1.25rem}.voice h3{font:14px var(--mono);color:var(--ice)}
+@media(max-width:760px){header,nav{flex-wrap:wrap}nav{gap:16px;font-size:14px}.intro,.cols,.photos,.voice>div{grid-template-columns:1fr}.swatches{grid-template-columns:repeat(2,1fr)}.swatches div{padding:14px}.pair{gap:6px}figcaption{gap:4px}.row{flex-wrap:wrap}.sample img{width:80%}.sample.small img{width:25%}}
+</style></head><body id="top">
+<header><img src="logos/lockup-white.svg" width="136" alt="Agentic"><nav><a href="#logo">Logo</a><a href="#system">Color &amp; type</a><a href="#voice">Voice</a><a href="#use">Templates</a></nav></header>
+<a href="imagery/01-agentic-starfield.png"><img class="cover" src="imagery/01-agentic-starfield.png" alt="Agentic beneath a luminous arc of blue and white points"></a>
+<div class="intro"><div><div class="label">Brand identity &nbsp; / &nbsp; 01</div><h1>Many agents.<br>One team.</h1></div><p>Agentic gives teams one place to manage AI agents from different providers. Each point of light represents an agent. The pattern they form reflects the direction people provide.</p></div>
+<section id="logo"><div class="label">01 &nbsp; / &nbsp; Logo</div><h2>Three rising strokes.</h2>
+<div class="cols"><p>The first stroke stands for people, the second for AI and the third for what they accomplish together. Use the full logo on first contact. Reserve the symbol for familiar contexts such as a workspace icon.</p><p>Leave at least half the symbol’s height clear on all sides. Start at 120 px wide for the full logo and 24 px for the symbol. Keep the original angles and proportions. Place it on quiet, high-contrast areas.</p></div>
+<div class="pair">
+<a class="sample" download href="logos/lockup-black.svg"><img src="logos/lockup-black.svg" alt="Download black logo"></a>
+<a class="sample" download href="logos/lockup-white.svg"><img src="logos/lockup-white.svg" alt="Download white logo"></a>
+<a class="sample small" download href="logos/symbol-black.svg"><img src="logos/symbol-black.svg" alt="Download black symbol"></a>
+<a class="sample small" download href="logos/symbol-white.svg"><img src="logos/symbol-white.svg" alt="Download white symbol"></a>
+</div><p>Select a sample to save a raster-backed SVG. All four use the <a href="logos/agentic-logo.png" download>original transparent PNG</a>. For large-format printing, commission a vector redraw.</p></section>
+<section id="system"><div class="label">02 &nbsp; / &nbsp; Color</div><h2>Light on midnight.</h2>
+<div class="swatches">
+<div style="--c:var(--night)">Midnight<code>#02070D</code></div><div style="--c:var(--deep)">Depth<code>#0B1926</code></div><div style="--c:var(--mist)">Mist<code>#B8CCDC</code></div><div style="--c:var(--ice)">Ice<code>#8AD9FF</code></div><div style="--c:var(--light)">Starlight<code>#F6FAFE</code></div><div style="--c:var(--gold)">Ember<code>#FFD6A6</code></div>
+</div><div class="cols"><p>Use Midnight as the canvas and Depth for panels. Set headlines in Starlight and supporting copy in Mist. Ice marks links and interactive elements.</p><p>Use Ember sparingly to draw attention to a human decision. Always include a text label. On light surfaces use Midnight for text. <a href="tokens.css">Open CSS tokens</a></p></div></section>
+<section><div class="label">03 &nbsp; / &nbsp; Typography</div><h2>Lato</h2><div class="cols"><div class="type">Aa Gg 03</div><div><h3>Heavy 800 · Headlines</h3><p>48–108 px, tight spacing, one idea per headline.</p><p><strong>Bold 700 · Section titles and controls</strong><br>16–32 px, sentence case.</p><p>Regular 400 · Body text<br>17–22 px, line height 1.55, up to 58 characters per line. Use a system monospace for technical IDs.</p></div></div></section>
+<section><div class="label">04 &nbsp; / &nbsp; Imagery</div><h2>One bright point sets the direction.</h2>
+<div class="photos"><figure><a href="imagery/02-ascent.png"><img src="imagery/02-ascent.png" alt="Three ascending waves of stars"></a><figcaption>02 &nbsp; Ascent <span>Web · Type on the left</span></figcaption></figure>
+<figure><a href="imagery/03-focus.png"><img src="imagery/03-focus.png" alt="A circular cluster of stars"></a><figcaption>03 &nbsp; Focus <span>Social · Type above</span></figcaption></figure></div>
+<p style="margin-top:26px">Use the opening banner as a complete image. For new messages, choose a text-free background and place copy in the dark area. Keep the brightest point visible.</p></section>
+<section id="voice"><div class="label">05 &nbsp; / &nbsp; Voice</div><h2>Make the decision clear.</h2>
+<div class="voice"><div><h3>Positioning</h3><p>Manage agents from different providers under one set of company rules.</p></div>
+<div><h3>Example approval</h3><p>The finance agent requested a $600 refund. Your policy requires approval above $500. Review the amount before the refund goes out.</p></div>
+<div><h3>Example change</h3><p>The amount changed from $600 to $650. Please review the new request.</p></div></div><p><a href="voice.md">Read the voice guide ↗</a></p></section>
+<section id="use"><div class="label">06 &nbsp; / &nbsp; Templates</div><h2>Put the identity to work.</h2>
+<div class="cols"><div><h3>Website</h3><p>Responsive landing page with an example finance workflow.</p><br><a class="btn" href="templates/web.html">View page ↗</a></div><div><h3>Social posts</h3><p>Edit a headline and export either size as a PNG.</p><br><a class="btn" href="templates/social.html">Open editor ↗</a></div></div></section>
+<footer><img src="logos/symbol-white.svg" width="48" alt="Agentic"><a href="#top">Back to top ↑</a></footer></body></html>

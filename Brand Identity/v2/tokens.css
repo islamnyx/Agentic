@@ -1,0 +1,13 @@
+/* Agentic / owner and investor materials */
+@font-face{font-family:Manrope;src:url(fonts/Manrope.woff2) format("woff2");font-weight:200 800;font-display:swap}
+@font-face{font-family:Lato;src:url(fonts/Lato-Regular.ttf) format("truetype");font-weight:400;font-display:swap}
+:root{
+ --ink:#000000;
+ --paper:#FFFFFF;
+ --carbon:#222222;
+ --fog:#EBEBEB;
+ --silver:#BDBDBD;
+ --slate:#515151;
+ --display:Manrope,Arial,sans-serif;
+ --text:Lato,Arial,sans-serif;
+}
